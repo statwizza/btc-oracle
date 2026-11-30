@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BTC 15m Market Watch</title>
+<title>Stat &amp; XTR's Market Bot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;900&display=swap">
 <style>
   :root {
     --bg: #0c0716; --panel: #160d26; --border: #3a2363; --text: #ece6f7; --muted: #9b8cb8;
@@ -14,6 +17,28 @@
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
   header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 8px; }
   header h1 { font-size: 16px; margin: 0; letter-spacing: .08em; }
+  .brand { display: flex; align-items: baseline; gap: .45em; flex-wrap: wrap; font-family: "Orbitron", "Arial Black", system-ui, sans-serif; font-weight: 900; font-size: clamp(17px, 2.6vw, 24px); letter-spacing: .06em; line-height: 1.1; text-transform: uppercase; }
+  .brand .names { background: linear-gradient(90deg, #c9a6ff 0%, var(--accent) 45%, var(--warn) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 10px rgba(169, 112, 255, .45)); }
+  .brand .bot { font-weight: 600; color: var(--text); letter-spacing: .14em; }
+  .brand .cash { display: inline-grid; place-items: center; width: 1.35em; height: 1.35em; border-radius: 50%; font-size: .85em; color: var(--bg); background: var(--up); box-shadow: 0 0 14px color-mix(in srgb, var(--up) 70%, transparent); animation: cash 2.4s ease-in-out infinite; align-self: center; }
+  @keyframes cash { 50% { box-shadow: 0 0 26px var(--up); transform: translateY(-2px); } }
+
+  /* whale tape */
+  .tape { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 14px; }
+  .tape .lbl { font: 900 12px "Orbitron", var(--mono); letter-spacing: .18em; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+  .tape .lbl svg { width: 22px; height: 22px; }
+  .tapeTrack { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+  .tapeRow { display: flex; gap: 10px; width: max-content; animation: tape var(--dur, 40s) linear infinite; }
+  .tapeTrack:hover .tapeRow { animation-play-state: paused; }
+  @keyframes tape { to { transform: translateX(-50%); } }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: #0f0820; font: 12px var(--mono); white-space: nowrap; }
+  .chip.UP { border-color: color-mix(in srgb, var(--up) 45%, transparent); } .chip.DOWN { border-color: color-mix(in srgb, var(--down) 45%, transparent); }
+  .chip .src { color: var(--accent); font-weight: 700; }
+  .chip.big-one { box-shadow: 0 0 12px color-mix(in srgb, currentColor 30%, transparent); }
+  .tapeNet { font: 12px var(--mono); text-align: right; white-space: nowrap; }
+  .tapeNet b { font-size: 14px; }
+  @media (max-width: 700px) { .tape { grid-template-columns: minmax(0, 1fr); } .tapeNet { text-align: left; } }
+  @media (prefers-reduced-motion: reduce) { .tapeRow { animation: none; } .tapeTrack { overflow-x: auto; } .brand .cash { animation: none; } }
   .pill { font: 600 11px var(--mono); padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
   .pill.ok { color: var(--up); border-color: color-mix(in srgb, var(--up) 50%, transparent); }
   .pill.bad { color: var(--down); border-color: color-mix(in srgb, var(--down) 50%, transparent); }
@@ -151,7 +176,7 @@
 </head>
 <body>
 <header>
-  <h1>BTC · 15-MIN MARKET WATCH</h1>
+  <h1 class="brand"><span class="names">Stat &amp; XTR's</span><span class="bot">Market Bot</span><span class="cash" aria-label="dollar">$</span></h1>
   <div style="display:flex;gap:6px;flex-wrap:wrap">
     <button id="alertsBtn" class="btn" type="button" aria-pressed="false">ALERTS: OFF</button>
     <span id="mode" class="pill">—</span>
@@ -184,6 +209,11 @@
 <div class="content">
 
 <main data-tab="live">
+  <section class="card wide tape" aria-label="Whale feed">
+    <div class="lbl"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 17c0 5 5 8 11 8 7 0 12-4 14-10l1-5c-1 1-3 2-4 2-2 0-3-2-5-2-6 0-8 7-17 7z" fill="currentColor"/><path d="M27 10c1-2 0-4-2-5 0 2 0 3 2 5z" fill="currentColor"/><circle cx="9" cy="18" r="1.2" fill="var(--bg)"/></svg>WHALES</div>
+    <div class="tapeTrack"><div class="tapeRow" id="tapeRow"><span class="note">Watching for big Kalshi bets and BTC trades…</span></div></div>
+    <div class="tapeNet" id="tapeNet">—</div>
+  </section>
   <h3 class="sect" id="sec-signal">Signal</h3>
   <section class="card">
     <h2>Confidence · model + market</h2>
@@ -835,7 +865,26 @@ function renderReplay() {
   g.fillStyle = k[1] >= (rp.strike ?? k[1]) ? "#39e58c" : "#ff5a6e"; g.beginPath(); g.arc(X(k[0]), Y(k[1]), 4, 0, 7); g.fill();
 }
 
-let lastState = null;
+let lastState = null, tapeKey = null;
+function renderTape(s) {
+  const list = s.whales.slice(0, 16);
+  const cur = s.market?.ticker;
+  const k = s.whales.filter((w) => w.src === "kalshi" && w.ticker === cur);
+  const up = k.filter((w) => w.side === "UP").reduce((a, w) => a + w.usd, 0), dn = k.filter((w) => w.side === "DOWN").reduce((a, w) => a + w.usd, 0);
+  $("tapeNet").innerHTML = k.length ? `this round <b class="UP">▲ ${kusd(up)}</b> <b class="DOWN">▼ ${kusd(dn)}</b>` : `<span class="note">no Kalshi whales this round yet</span>`;
+  const key = list.map((w) => w.src + w.t + w.usd).join("|");
+  if (key === tapeKey) return;
+  tapeKey = key;
+  if (!list.length) return;
+  const biggest = Math.max(...list.map((w) => w.usd));
+  const chips = list.map((w) => {
+    const what = w.src === "kalshi" ? `${w.count.toLocaleString()} ${w.side === "UP" ? "YES" : "NO"} @ ${w.price}¢` : `${w.side === "UP" ? "bought" : "sold"} ${w.size} BTC`;
+    return `<span class="chip ${w.side}${w.usd === biggest ? " big-one" : ""}"><span class="src">${w.src === "kalshi" ? "KALSHI" : "BTC"}</span><b class="${w.side}">${w.side === "UP" ? "▲" : "▼"} ${kusd(w.usd)}</b><span>${esc(what)}</span><span class="note">${new Date(w.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></span>`;
+  }).join("");
+  const row = $("tapeRow");
+  row.style.setProperty("--dur", Math.max(20, list.length * 5) + "s");
+  row.innerHTML = chips + chips; // doubled so the loop is seamless
+}
 function renderMini(s) {
   const a = s.action, txt = !a ? "—" : a.verb === "WAIT" ? "WAIT" : `${a.verb} ${a.side}`;
   $("miniCall").textContent = txt; $("miniCall").className = !a || a.verb === "WAIT" ? "UNDETERMINED" : a.verb === "EXIT" ? "DOWN" : a.side;
@@ -845,7 +894,7 @@ function renderMini(s) {
 function renderTab(s) {
   renderProfit(s);
   renderMini(s);
-  if (tab === "live") { renderBtc(s); renderWhales(s); }
+  if (tab === "live") { renderBtc(s); renderWhales(s); renderTape(s); }
   else {
     renderLearning(s);
     loadRounds(); // throttled to every 15 s
