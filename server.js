@@ -26,6 +26,9 @@ const state = {
   market: null, // normalized Kalshi market
   book: { yes: [], no: [] },
   windows: {}, // ticker -> { initialCall, lockedAt, lockedMinute, events: [] }
+  outcomes: [], // official results, newest first: { ticker, result: "UP"|"DOWN", closeTime }
+  scored: [], // our calls vs official results, newest first
+  startedAt: Date.now(),
   lastLiveCall: {},
   errors: {},
   latency: {},
@@ -126,6 +129,37 @@ async function pollVol() {
   }
 }
 
+// Store an official result and, if we made a call that window, score it.
+function recordResult(ticker, result, closeTime) {
+  if (result !== "yes" && result !== "no") return;
+  if (state.outcomes.some((o) => o.ticker === ticker)) return;
+  const dir = result === "yes" ? "UP" : "DOWN";
+  state.outcomes.unshift({ ticker, result: dir, closeTime });
+  state.outcomes.sort((a, b) => b.closeTime - a.closeTime).splice(24);
+  const w = state.windows[ticker];
+  if (w?.initialCall) {
+    state.scored.unshift({
+      ticker, closeTime, call: w.initialCall.call, result: dir,
+      win: w.initialCall.call === dir,
+      exited: Boolean(w.exited),
+      // If we flagged EXIT, did that save us? (call lost but we got out)
+      exitSaved: Boolean(w.exited) && w.initialCall.call !== dir,
+      prob: w.initialCall.prob,
+    });
+    state.scored.splice(100);
+  }
+}
+
+async function pollSettled() {
+  try {
+    const j = await getJSON(`${KALSHI}/markets?series_ticker=${SERIES}&status=settled&limit=24`, "settled");
+    for (const m of j.markets || []) recordResult(m.ticker, m.result, Date.parse(m.close_time));
+    delete state.errors.settled;
+  } catch (e) {
+    state.errors.settled = e.message;
+  }
+}
+
 async function pollKalshi() {
   try {
     const j = await getJSON(`${KALSHI}/markets?series_ticker=${SERIES}&status=open&limit=20`, "kalshi");
@@ -162,6 +196,7 @@ function demoTick() {
   demo.ticks.push(demo.price);
   if (demo.ticks.length > 120) demo.ticks.shift();
   if (demo.window !== win) {
+    if (demo.window && state.market) recordResult(state.market.ticker, demo.price > demo.strike ? "yes" : "no", state.market.closeTime);
     demo.window = win;
     demo.strike = Math.round(demo.price * 100) / 100;
   }
@@ -265,7 +300,19 @@ function snapshot() {
   state.lastLiveCall[m.ticker] = call;
 
   // Clean up old windows
-  for (const k of Object.keys(state.windows)) if (k !== m.ticker && Object.keys(state.windows).length > 5) delete state.windows[k];
+  // (keep enough past windows that late settlements can still be scored)
+  const keys = Object.keys(state.windows);
+  if (keys.length > 12) for (const k of keys.slice(0, keys.length - 12)) delete state.windows[k];
+
+  const wins = state.scored.filter((x) => x.win).length;
+  out.record = {
+    wins, losses: state.scored.length - wins,
+    hitRate: state.scored.length ? wins / state.scored.length : null,
+    exitSaves: state.scored.filter((x) => x.exitSaved).length,
+    recent: state.scored.slice(0, 12),
+    since: state.startedAt,
+  };
+  out.outcomes = state.outcomes.slice(0, 24);
 
   Object.assign(out, {
     secsLeft: secs, minute, pModel, pMarket, pBlend, call, confidence, flipRisk, action,
@@ -279,9 +326,11 @@ function snapshot() {
 // ---------------------------------------------------------------- loops + server
 if (DEMO) {
   demoTick();
-  setInterval(demoTick, 1000);
+  setInterval(() => { demoTick(); snapshot(); }, 1000);
 } else {
-  pollSpot(); pollVol(); pollKalshi();
+  pollSpot(); pollVol(); pollKalshi(); pollSettled();
+  setInterval(snapshot, 1000); // keep making/scoring calls even with no page open
+  setInterval(pollSettled, 30000);
   setInterval(pollSpot, 1500);
   setInterval(pollKalshi, 3000);
   setInterval(pollVol, 60000);

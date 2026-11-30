@@ -44,6 +44,29 @@
   td.depth i { position: absolute; inset: 2px auto 2px 0; opacity: .25; border-radius: 3px; }
   canvas#chart { width: 100%; height: 240px; display: block; }
   .wide { grid-column: 1 / -1; }
+  .btn { font: 600 11px var(--mono); padding: 4px 10px; border-radius: 999px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; }
+  .btn.on { background: var(--accent); color: var(--bg); }
+  .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .flash-up { animation: flashUp .6s; } .flash-down { animation: flashDown .6s; }
+  @keyframes flashUp { from { background: color-mix(in srgb, var(--up) 35%, transparent); } }
+  @keyframes flashDown { from { background: color-mix(in srgb, var(--down) 35%, transparent); } }
+  .pulse { animation: pulse 1.2s ease-out 2; }
+  @keyframes pulse { 0% { transform: scale(1); text-shadow: 0 0 0 transparent; } 30% { transform: scale(1.06); text-shadow: 0 0 24px currentColor; } 100% { transform: scale(1); } }
+  .big, .actionVerb { transform-origin: left center; text-shadow: 0 0 18px color-mix(in srgb, currentColor 35%, transparent); }
+  .tile.final { border-color: var(--down); animation: blink 1s steps(2) infinite; }
+  .tile.final b { color: var(--down); }
+  @keyframes blink { 50% { background: color-mix(in srgb, var(--down) 18%, transparent); } }
+  .record { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .record .big { font-size: clamp(28px, 4vw, 38px); }
+  .dots { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0 12px; }
+  .dot { width: 18px; height: 18px; border-radius: 5px; font: 700 10px/18px var(--mono); text-align: center; color: var(--bg); }
+  .dot.UP { background: var(--up); } .dot.DOWN { background: var(--down); }
+  .scoreRow { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px dashed #2a1a47; font: 12px var(--mono); }
+  .scoreRow:last-child { border-bottom: 0; }
+  .tag { padding: 1px 6px; border-radius: 4px; font-weight: 700; }
+  .tag.win { background: color-mix(in srgb, var(--up) 20%, transparent); color: var(--up); }
+  .tag.loss { background: color-mix(in srgb, var(--down) 20%, transparent); color: var(--down); }
+  @media (prefers-reduced-motion: reduce) { .flash-up, .flash-down, .pulse, .tile.final { animation: none; } }
   .action { margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
   .action small { font: 600 10px var(--mono); letter-spacing: .15em; color: var(--warn); }
   .actionVerb { font: 800 30px/1.15 var(--mono); letter-spacing: .04em; color: var(--warn); }
@@ -62,6 +85,7 @@
 <header>
   <h1>BTC · 15-MIN MARKET WATCH</h1>
   <div style="display:flex;gap:6px;flex-wrap:wrap">
+    <button id="alertsBtn" class="btn" type="button" aria-pressed="false">ALERTS: OFF</button>
     <span id="mode" class="pill">—</span>
     <span id="feed" class="pill">connecting…</span>
   </div>
@@ -97,8 +121,8 @@
       <div id="actionText" class="note" style="color:var(--text)">—</div>
     </div>
     <div class="grid2">
-      <div class="tile"><small>SPOT (COINBASE)</small><b id="spot">—</b></div>
-      <div class="tile"><small>CLOSES IN</small><b id="left">—</b></div>
+      <div class="tile" id="spotTile"><small>SPOT (COINBASE)</small><b id="spot">—</b></div>
+      <div class="tile" id="leftTile"><small>CLOSES IN</small><b id="left">—</b></div>
       <div class="tile"><small>TARGET</small><b id="strike">—</b></div>
       <div class="tile"><small>1-MIN σ</small><b id="sig">—</b></div>
     </div>
@@ -134,6 +158,17 @@
     <ul class="events" id="events"></ul>
   </section>
 
+  <section class="card">
+    <h2>Scoreboard · calls vs official result</h2>
+    <div class="record">
+      <span id="recBig" class="big">0–0</span>
+      <span class="note" id="recSub">No windows scored yet. A call is scored once Kalshi settles its window.</span>
+    </div>
+    <div class="note" style="margin-top:10px">Last official results (oldest → newest)</div>
+    <div class="dots" id="dots"><span class="note">Waiting for Kalshi results…</span></div>
+    <div id="scoreList"></div>
+  </section>
+
   <section class="card wide">
     <h2>Live window chart <span class="note" style="letter-spacing:0;text-transform:none">· purple price · dashed target · shaded ±1σ path to close</span></h2>
     <canvas id="chart"></canvas>
@@ -155,6 +190,62 @@ const num = (v) => (v == null ? "—" : Number(v).toLocaleString());
 const clock = (t) => new Date(t).toLocaleTimeString();
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
+// ---- alerts (sound + browser notification), off until the viewer turns them on
+let alertsOn = false, audio = null, lastAlertKey = null, lastSpot = null, lastCall = null;
+try { alertsOn = localStorage.getItem("alerts") === "1"; } catch {}
+function paintAlerts() { const b = $("alertsBtn"); b.textContent = "ALERTS: " + (alertsOn ? "ON" : "OFF"); b.classList.toggle("on", alertsOn); b.setAttribute("aria-pressed", alertsOn); }
+$("alertsBtn").addEventListener("click", async () => {
+  alertsOn = !alertsOn; paintAlerts();
+  try { localStorage.setItem("alerts", alertsOn ? "1" : "0"); } catch {}
+  if (alertsOn) {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    beep([660, 880]);
+    if ("Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
+  }
+});
+paintAlerts();
+function beep(freqs, type = "sine") {
+  if (!audio) return;
+  freqs.forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.16;
+    o.type = type; o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+    o.start(t); o.stop(t + 0.16);
+  });
+}
+function alertFor(s) {
+  const a = s.action; if (!a || !s.market) return;
+  const key = s.market.ticker + ":" + a.verb + ":" + (a.side || "");
+  if (key === lastAlertKey) return;
+  const first = lastAlertKey === null; lastAlertKey = key;
+  if (first || !alertsOn || a.verb === "WAIT") return;
+  if (a.verb === "EXIT") beep([520, 390, 260], "square");
+  else if (a.side === "UP") beep([520, 780]);
+  else beep([780, 520]);
+  const title = a.verb === "EXIT" ? `EXIT ${a.side}` : `New call: ${a.side}`;
+  try { if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification(title, { body: a.text }); } catch {}
+}
+function retrigger(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+
+function renderScore(s) {
+  const r = s.record, oc = s.outcomes || [];
+  if (oc.length) {
+    $("dots").innerHTML = oc.slice().reverse().map((o) => `<span class="dot ${o.result}" title="${o.ticker}: ${o.result}">${o.result === "UP" ? "▲" : "▼"}</span>`).join("");
+  }
+  if (!r) return;
+  const n = r.wins + r.losses;
+  $("recBig").textContent = `${r.wins}–${r.losses}`;
+  $("recBig").className = "big " + (n === 0 ? "" : r.hitRate >= 0.5 ? "UP" : "DOWN");
+  $("recSub").textContent = n === 0
+    ? "No windows scored yet. A call is scored once Kalshi settles its window."
+    : `${(r.hitRate * 100).toFixed(0)}% hit rate over ${n} call${n === 1 ? "" : "s"} since ${clock(r.since)} · ${r.exitSaves} saved by EXIT${n < 30 ? " · too few calls to judge yet" : ""}`;
+  $("scoreList").innerHTML = r.recent.map((x) => `<div class="scoreRow">
+      <span class="tag ${x.win ? "win" : "loss"}">${x.win ? "WIN" : "LOSS"}</span>
+      <span>${x.ticker.split("-").slice(-2).join("-")}</span>
+      <span>called <b class="${x.call}">${x.call}</b>${x.exited ? " · exited" : ""}</span>
+      <span>result <b class="${x.result}">${x.result}</b></span></div>`).join("");
+}
+
 async function tick() {
   let s;
   try {
@@ -171,6 +262,9 @@ async function tick() {
   $("errs").textContent = errs.join(" · ");
 
   $("spot").textContent = usd(s.spot);
+  if (lastSpot != null && s.spot != null && s.spot !== lastSpot) retrigger($("spotTile"), s.spot > lastSpot ? "flash-up" : "flash-down");
+  lastSpot = s.spot;
+  renderScore(s);
   $("sig").textContent = s.sigma1mUsd ? "$" + s.sigma1mUsd.toFixed(2) : "—";
 
   const m = s.market;
@@ -184,11 +278,17 @@ async function tick() {
   $("diff").className = diff == null ? "" : diff >= 0 ? "UP" : "DOWN";
 
   $("call").textContent = s.call; $("call").className = "big " + s.call;
+  if (lastCall && lastCall !== s.call) retrigger($("call"), "pulse");
+  lastCall = s.call;
+  $("leftTile").classList.toggle("final", s.secsLeft <= 60);
+  alertFor(s);
   $("callSub").textContent = `held ${mmss((s.now - m.openTime) / 1000)} · minute ${s.minute.toFixed(1)} of 15 · ${m.ticker}`;
   const a = s.action;
   $("actionVerb").textContent = a.verb === "HOLD" ? `HOLD ${a.side}` : a.verb === "EXIT" ? `EXIT ${a.side}` : "WAIT";
   $("actionText").textContent = a.text;
   $("actionBox").className = `action ${a.verb}${a.verb === "HOLD" && a.status !== "ON TRACK" ? " weak" : ""}`;
+  if ($("actionVerb").dataset.v && $("actionVerb").dataset.v !== $("actionVerb").textContent) retrigger($("actionVerb"), "pulse");
+  $("actionVerb").dataset.v = $("actionVerb").textContent;
 
   const conf = s.confidence;
   $("arc").setAttribute("stroke-dasharray", `${conf == null ? 0 : ((conf - 0.5) / 0.5) * 100} 100`);
