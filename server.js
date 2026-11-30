@@ -10,6 +10,7 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const billing = require("./billing");
 
 const env = (k, d) => (process.env[k] != null && process.env[k] !== "" ? Number(process.env[k]) : d);
 const PORT = env("PORT", 3000);
@@ -559,9 +560,21 @@ if (DEMO) {
 
 const html = path.join(__dirname, "public", "index.html");
 const json = (res, data, code = 200) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(data)); };
-http.createServer((req, res) => {
+http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
-  if (url.pathname === "/api/state") return json(res, state.view || baseView(Date.now()));
+  try {
+    if (await billing.handle(req, res, url)) return;
+  } catch (e) {
+    console.error(e); res.writeHead(500); return res.end("Server error");
+  }
+  if (url.pathname === "/api/state") {
+    const view = state.view || baseView(Date.now());
+    const u = await billing.user(req);
+    return json(res, u.paid ? view : billing.redact(view));
+  }
+  if (url.pathname === "/api/rounds" || url.pathname === "/api/round") {
+    if (!(await billing.user(req)).paid) return json(res, { error: "Replay is part of Pro." }, 402);
+  }
   if (url.pathname === "/api/rounds") return json(res, roundList());
   if (url.pathname === "/api/round") {
     const d = roundDetail(url.searchParams.get("ticker") || "");
@@ -572,4 +585,4 @@ http.createServer((req, res) => {
     return fs.createReadStream(html).pipe(res);
   }
   res.writeHead(404); res.end("not found");
-}).listen(PORT, () => console.log(`Dashboard on http://localhost:${PORT}${DEMO ? "  (DEMO data)" : ""}`));
+}).listen(PORT, () => console.log(`Dashboard on http://localhost:${PORT}${DEMO ? "  (DEMO data)" : ""}${billing.enabled ? "  (Stripe billing ON)" : "  (billing off: everything free)"}`));

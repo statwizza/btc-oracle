@@ -1,0 +1,221 @@
+// Stripe subscriptions for the bot, with no database and no npm packages.
+//
+// How access works:
+//  - /subscribe sends the visitor to a Stripe Checkout page for STRIPE_PRICE_ID.
+//  - After paying, Stripe sends them to /auth/success, where we look up their
+//    Stripe customer and give them an access key (customer id + signature),
+//    stored in a cookie and shown on screen for use on other devices.
+//  - On each request we check the signature, then ask Stripe whether that
+//    customer has an active subscription (cached for a few minutes).
+//
+// Env: STRIPE_SECRET_KEY, STRIPE_PRICE_ID (required to turn billing on),
+//      APP_URL (optional, e.g. https://btc-oracle.onrender.com), SESSION_SECRET (optional).
+// Without the two required vars, billing is off and everything is free.
+
+const crypto = require("crypto");
+
+const KEY = process.env.STRIPE_SECRET_KEY || "";
+const PRICE = process.env.STRIPE_PRICE_ID || "";
+const APP_URL = (process.env.APP_URL || "").replace(/\/$/, "");
+const enabled = Boolean(KEY && PRICE);
+const SECRET = process.env.SESSION_SECRET || crypto.createHash("sha256").update("btc-oracle:" + (KEY || "dev")).digest("hex");
+const COOKIE = "pro_key";
+const ACTIVE = new Set(["active", "trialing", "past_due"]); // past_due = grace while Stripe retries the card
+const CACHE_MS = 5 * 60 * 1000;
+
+const subCache = new Map(); // customer -> { ok, at }
+let priceCache = null;
+
+async function stripe(method, path, params) {
+  const body = params ? new URLSearchParams(params).toString() : "";
+  const url = `https://api.stripe.com/v1${path}${method === "GET" && body ? "?" + body : ""}`;
+  const r = await fetch(url, {
+    method,
+    headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/x-www-form-urlencoded" },
+    body: method === "GET" ? undefined : body,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || `Stripe HTTP ${r.status}`);
+  return j;
+}
+
+// ---------------------------------------------------------------- access keys
+const mac = (v) => crypto.createHmac("sha256", SECRET).update(v).digest("base64url").slice(0, 24);
+const makeKey = (customer) => `${customer}.${mac(customer)}`;
+function readKey(key) {
+  const [customer, sig] = String(key || "").trim().split(".");
+  if (!customer || !sig || !customer.startsWith("cus_")) return null;
+  const want = mac(customer);
+  if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  return customer;
+}
+
+async function isActive(customer) {
+  const hit = subCache.get(customer);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.ok;
+  try {
+    const j = await stripe("GET", "/subscriptions", { customer, status: "all", limit: "10" });
+    const ok = (j.data || []).some((s) => ACTIVE.has(s.status));
+    subCache.set(customer, { ok, at: Date.now() });
+    return ok;
+  } catch (e) {
+    console.error("Stripe subscription check failed:", e.message);
+    return hit?.ok ?? false; // keep the last known answer if Stripe is briefly unreachable
+  }
+}
+
+function cookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+const origin = (req) => APP_URL || `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host}`;
+function setKeyCookie(req, res, key) {
+  const secure = origin(req).startsWith("https") ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `${COOKIE}=${encodeURIComponent(key)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`);
+}
+
+// Who is asking? { billing, paid, customer }
+async function user(req) {
+  if (!enabled) return { billing: false, paid: true, customer: null };
+  const customer = readKey(cookies(req)[COOKIE]);
+  if (!customer) return { billing: true, paid: false, customer: null };
+  return { billing: true, paid: await isActive(customer), customer };
+}
+
+async function price() {
+  if (!enabled) return null;
+  if (priceCache && Date.now() - priceCache.at < 60 * 60 * 1000) return priceCache.v;
+  try {
+    const p = await stripe("GET", `/prices/${PRICE}`);
+    priceCache = { at: Date.now(), v: { amount: p.unit_amount / 100, currency: p.currency, interval: p.recurring?.interval || null } };
+  } catch (e) {
+    console.error("Stripe price lookup failed:", e.message);
+    priceCache = { at: Date.now() - 55 * 60 * 1000, v: null }; // retry in ~5 min
+  }
+  return priceCache.v;
+}
+
+// What a free visitor's /api/state looks like: Pro fields emptied, shape kept.
+function redact(v) {
+  return {
+    ...v,
+    locked: true,
+    action: v.action ? { verb: "LOCKED", side: null, status: null, sideProb: null, text: "HOLD and EXIT calls are part of Pro." } : v.action,
+    whales: [],
+    flowRecord: { right: 0, total: 0 },
+    paper: { stake: v.paper.stake, total: null, trades: 0, wins: 0, equity: [], ledger: [], best: 0, worst: 0 },
+    learn: { status: "", history: [], leaderboard: [], calib: null, enabled: v.learn.enabled, minRounds: v.learn.minRounds },
+    window: v.window ? { initialCall: v.window.initialCall, events: [], flow: { up: 0, down: 0 }, openTrade: null } : v.window,
+  };
+}
+
+// ---------------------------------------------------------------- pages
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function page(res, title, body, code = 200) {
+  res.writeHead(code, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@900&display=swap">
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; box-sizing: border-box; color: #ece6f7; font: 15px/1.5 system-ui, sans-serif;
+    background: radial-gradient(ellipse 60% 45% at 20% 20%, rgba(122,60,255,.3), transparent 70%), radial-gradient(ellipse 55% 50% at 80% 80%, rgba(255,60,170,.18), transparent 70%), #05030c; }
+  .box { max-width: 520px; width: 100%; background: rgba(22,13,38,.85); border: 1px solid #3a2363; border-radius: 16px; padding: 28px; }
+  h1 { font: 900 22px "Orbitron", system-ui, sans-serif; letter-spacing: .06em; margin: 0 0 12px; }
+  code { display: block; word-break: break-all; background: #0f0820; border: 1px solid #3a2363; border-radius: 10px; padding: 12px; font: 13px ui-monospace, Menlo, monospace; margin: 12px 0; user-select: all; }
+  a.btn, button { display: inline-block; background: #39e58c; color: #05030c; font: 700 14px ui-monospace, Menlo, monospace; letter-spacing: .08em; padding: 10px 18px; border-radius: 999px; text-decoration: none; border: 0; cursor: pointer; margin: 6px 8px 0 0; }
+  button.ghost { background: transparent; color: #a970ff; border: 1px solid #a970ff; }
+  p { color: #c8bde0; }
+</style></head><body><main class="box">${body}</main></body></html>`);
+}
+
+function readForm(req) {
+  return new Promise((resolve) => {
+    let data = "";
+    req.on("data", (c) => { data += c; if (data.length > 4096) req.destroy(); });
+    req.on("end", () => resolve(new URLSearchParams(data)));
+  });
+}
+
+// ---------------------------------------------------------------- routes
+// Returns true when it handled the request.
+async function handle(req, res, url) {
+  const p = url.pathname;
+  if (!["/subscribe", "/auth/success", "/auth/key", "/billing", "/logout", "/api/me"].includes(p)) return false;
+
+  if (p === "/api/me") {
+    const u = await user(req);
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ billing: u.billing, paid: u.paid, signedIn: Boolean(u.customer), price: await price() }));
+    return true;
+  }
+  if (!enabled) { res.writeHead(303, { Location: "/" }); res.end(); return true; }
+
+  try {
+    if (p === "/subscribe") {
+      const s = await stripe("POST", "/checkout/sessions", {
+        mode: "subscription",
+        "line_items[0][price]": PRICE,
+        "line_items[0][quantity]": "1",
+        allow_promotion_codes: "true",
+        success_url: `${origin(req)}/auth/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin(req)}/`,
+      });
+      res.writeHead(303, { Location: s.url }); res.end();
+      return true;
+    }
+
+    if (p === "/auth/success") {
+      const id = url.searchParams.get("session_id") || "";
+      if (!/^cs_[A-Za-z0-9_]+$/.test(id)) { page(res, "Payment", "<h1>Something's missing</h1><p>That link isn't complete. If you paid, use the access key from your receipt page, or contact the bot's owner.</p><a class='btn' href='/'>Back to the bot</a>", 400); return true; }
+      const s = await stripe("GET", `/checkout/sessions/${id}`);
+      if (s.status !== "complete" || !s.customer) { page(res, "Payment", "<h1>Payment not finished</h1><p>Stripe hasn't confirmed this payment yet. Try refreshing in a moment.</p><a class='btn' href='/'>Back to the bot</a>"); return true; }
+      const key = makeKey(s.customer);
+      subCache.delete(s.customer);
+      setKeyCookie(req, res, key);
+      page(res, "You're Pro", `<h1>You're Pro</h1>
+<p>Thanks for subscribing. This browser is unlocked.</p>
+<p>Your access key unlocks the bot on your phone or another computer. Save it somewhere safe and don't share it:</p>
+<code id="k">${esc(key)}</code>
+<button class="ghost" type="button" onclick="navigator.clipboard.writeText(document.getElementById('k').textContent).then(()=>this.textContent='COPIED',()=>{})">COPY KEY</button>
+<a class="btn" href="/">OPEN THE BOT</a>`);
+      return true;
+    }
+
+    if (p === "/auth/key" && req.method === "POST") {
+      const key = (await readForm(req)).get("key") || "";
+      const customer = readKey(key);
+      if (customer && (await isActive(customer))) {
+        setKeyCookie(req, res, key.trim());
+        res.writeHead(303, { Location: "/" }); res.end();
+      } else {
+        page(res, "Key not accepted", `<h1>Key not accepted</h1><p>${customer ? "That key is valid, but its subscription isn't active. Renew to unlock again." : "That doesn't look like a valid access key. Copy it exactly as shown after you paid."}</p><a class="btn" href="/">BACK</a>${customer ? '<a class="btn" href="/subscribe">SUBSCRIBE</a>' : ""}`, 401);
+      }
+      return true;
+    }
+
+    if (p === "/billing") {
+      const u = await user(req);
+      if (!u.customer) { res.writeHead(303, { Location: "/" }); res.end(); return true; }
+      const s = await stripe("POST", "/billing_portal/sessions", { customer: u.customer, return_url: `${origin(req)}/` });
+      res.writeHead(303, { Location: s.url }); res.end();
+      return true;
+    }
+
+    if (p === "/logout") {
+      res.writeHead(303, { Location: "/", "Set-Cookie": `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax` });
+      res.end();
+      return true;
+    }
+  } catch (e) {
+    console.error("Billing error:", e.message);
+    page(res, "Billing problem", `<h1>Billing problem</h1><p>Stripe returned an error, so nothing was charged by this step. Try again in a minute.</p><p style="font-size:13px;opacity:.7">${esc(e.message)}</p><a class="btn" href="/">BACK</a>`, 502);
+    return true;
+  }
+  return false;
+}
+
+module.exports = { enabled, user, redact, handle, makeKey, readKey };

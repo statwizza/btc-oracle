@@ -36,6 +36,25 @@
   .brand .cash { display: inline-grid; place-items: center; width: 1.35em; height: 1.35em; border-radius: 50%; font-size: .85em; color: var(--bg); background: var(--up); box-shadow: 0 0 14px color-mix(in srgb, var(--up) 70%, transparent); animation: cash 2.4s ease-in-out infinite; align-self: center; }
   @keyframes cash { 50% { box-shadow: 0 0 26px var(--up); transform: translateY(-2px); } }
 
+  /* Pro */
+  .btn.proBtn { font-weight: 800; background: var(--up); color: #05030c; border-color: var(--up); text-decoration: none; box-shadow: 0 0 14px color-mix(in srgb, var(--up) 45%, transparent); }
+  .btn.proBtn:hover { filter: brightness(1.1); }
+  a.btn { display: inline-block; text-decoration: none; }
+  .pill.pro { color: var(--up); border-color: var(--up); }
+  [data-pro] { position: relative; }
+  .proLock { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; text-align: center;
+    border-radius: inherit; background: rgba(10, 5, 22, .6); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
+  .proLock b { font: 900 13px "Orbitron", var(--mono); letter-spacing: .15em; color: var(--text); }
+  .proLock .note { max-width: 32ch; }
+  .proLock .row2 { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .tape .proLock { flex-direction: row; }
+  .tape .proLock .note { display: none; }
+  .proBanner { border-color: var(--up); }
+  dialog#keyDlg { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 20px; width: min(440px, calc(100vw - 32px)); }
+  dialog#keyDlg::backdrop { background: rgba(5, 3, 12, .7); }
+  dialog#keyDlg h2 { font: 900 15px "Orbitron", var(--mono); letter-spacing: .08em; margin: 0 0 6px; }
+  dialog#keyDlg input { width: 100%; margin-top: 4px; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: #0f0820; color: var(--text); font: 13px var(--mono); box-sizing: border-box; }
+
   /* whale tape */
   .tape { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 14px; }
   .tape .lbl { font: 900 12px "Orbitron", var(--mono); letter-spacing: .18em; color: var(--accent); display: flex; align-items: center; gap: 8px; }
@@ -192,6 +211,7 @@
 <header>
   <h1 class="brand"><span class="names">Stat &amp; XTR's</span><span class="bot">Market Bot</span><span class="cash" aria-label="dollar">$</span></h1>
   <div style="display:flex;gap:6px;flex-wrap:wrap">
+    <span id="proBox" style="display:contents"></span>
     <button id="alertsBtn" class="btn" type="button" aria-pressed="false">ALERTS: OFF</button>
     <span id="mode" class="pill">—</span>
     <span id="feed" class="pill">connecting…</span>
@@ -223,7 +243,7 @@
 <div class="content">
 
 <main data-tab="live">
-  <section class="card wide tape" aria-label="Whale feed">
+  <section class="card wide tape" aria-label="Whale feed" data-pro>
     <div class="lbl"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 17c0 5 5 8 11 8 7 0 12-4 14-10l1-5c-1 1-3 2-4 2-2 0-3-2-5-2-6 0-8 7-17 7z" fill="currentColor"/><path d="M27 10c1-2 0-4-2-5 0 2 0 3 2 5z" fill="currentColor"/><circle cx="9" cy="18" r="1.2" fill="var(--bg)"/></svg>WHALES</div>
     <div class="tapeTrack"><div class="tapeRow" id="tapeRow"><span class="note">Watching for big Kalshi bets and BTC trades…</span></div></div>
     <div class="tapeNet" id="tapeNet">—</div>
@@ -259,7 +279,7 @@
     <div class="note">Market direction</div>
     <div id="call" class="big UNDETERMINED">—</div>
     <div class="note" id="callSub">—</div>
-    <div id="actionBox" class="action">
+    <div id="actionBox" class="action" data-pro>
       <small>ACTION ORACLE</small>
       <div id="actionVerb" class="actionVerb">WAIT</div>
       <div id="actionText" class="note" style="color:var(--text)">—</div>
@@ -313,7 +333,7 @@
     <div id="scoreList"></div>
   </section>
 
-  <section class="card">
+  <section class="card" data-pro>
     <h2>This round · paper trade</h2>
     <div id="ptSide" class="big UNDETERMINED" style="font-size:30px">NO POSITION</div>
     <div class="note" id="ptText">The bot buys $<span class="stake">10</span> of the called side when it locks a call.</div>
@@ -357,7 +377,7 @@
   </section>
 
   <h3 class="sect" id="sec-whales">Whales</h3>
-  <section class="card wide">
+  <section class="card wide" data-pro>
     <h2>Whale tracker</h2>
     <div class="kpis">
       <div class="tile"><small>KALSHI WHALES THIS ROUND</small><b id="wCount">—</b></div>
@@ -367,18 +387,18 @@
     </div>
     <div class="note" style="margin-top:10px" id="wCfg">—</div>
   </section>
-  <section class="card">
+  <section class="card" data-pro>
     <h2>Kalshi whales · big bets on this market</h2>
     <div id="kWhales" class="note">No large Kalshi bets yet.</div>
   </section>
-  <section class="card">
+  <section class="card" data-pro>
     <h2>BTC whales · big Coinbase trades</h2>
     <div id="cWhales" class="note">No large BTC trades seen yet.</div>
   </section>
 
   <h3 class="sect" id="sec-profit">Profit</h3>
 
-  <section class="card wide">
+  <section class="card wide" data-pro>
     <h2>Paper profit tracker</h2>
     <div class="kpis">
       <div class="tile"><small>TOTAL P&amp;L</small><b id="pfTotal">—</b></div>
@@ -390,7 +410,7 @@
     </div>
     <div class="note" style="margin-top:10px" id="pfNote">—</div>
   </section>
-  <section class="card wide">
+  <section class="card wide" data-pro>
     <h2>Equity curve</h2>
     <canvas class="chart short" id="equityChart"></canvas>
     <div class="note" id="eqEmpty">The curve starts after the first round settles.</div>
@@ -403,6 +423,12 @@
   </section>
 </main>
 <main data-tab="lab" hidden>
+  <section class="card wide proBanner" id="labLock" hidden>
+    <h2>LAB is part of Pro</h2>
+    <p style="margin:0 0 12px">Replay every round second by second, see how the bot tunes itself, and browse the full trade log.</p>
+    <a class="btn proBtn" href="/subscribe">UNLOCK PRO</a>
+    <button class="btn" type="button" data-keydlg>I HAVE A KEY</button>
+  </section>
   <h3 class="sect" id="sec-replay">Replay</h3>
   <section class="card wide">
     <h2>Trade replay</h2>
@@ -479,6 +505,18 @@
 </div>
 </div>
 
+<dialog id="keyDlg" aria-labelledby="keyTitle">
+  <form method="post" action="/auth/key">
+    <h2 id="keyTitle">Enter your access key</h2>
+    <p class="note">You got this key on the page shown right after you paid.</p>
+    <label class="note" for="keyInput">Access key</label>
+    <input id="keyInput" name="key" required autocomplete="off" spellcheck="false" placeholder="cus_…">
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+      <button class="btn proBtn" type="submit">UNLOCK</button>
+      <button class="btn" type="button" id="keyCancel">CANCEL</button>
+    </div>
+  </form>
+</dialog>
 <script>
 const $ = (id) => document.getElementById(id);
 const pct = (p, d = 1) => (p == null ? "—" : (p * 100).toFixed(d) + "%");
@@ -493,6 +531,7 @@ let alertsOn = false, audio = null, lastAlertKey = null, lastSpot = null, lastCa
 try { alertsOn = localStorage.getItem("alerts") === "1"; } catch {}
 function paintAlerts() { const b = $("alertsBtn"); b.textContent = "ALERTS: " + (alertsOn ? "ON" : "OFF"); b.classList.toggle("on", alertsOn); b.setAttribute("aria-pressed", alertsOn); }
 $("alertsBtn").addEventListener("click", async () => {
+  if (ME.billing && !ME.paid) { location.href = "/subscribe"; return; }
   alertsOn = !alertsOn; paintAlerts();
   try { localStorage.setItem("alerts", alertsOn ? "1" : "0"); } catch {}
   if (alertsOn) {
@@ -778,7 +817,7 @@ let rounds = [], rp = null, rpIdx = 0, rpTimer = null, roundsLoadedAt = 0, rpFet
 async function loadRounds() {
   if (Date.now() - roundsLoadedAt < 15000 && rounds.length) return;
   roundsLoadedAt = Date.now();
-  try { rounds = await (await fetch("/api/rounds", { cache: "no-store" })).json(); } catch { return; }
+  try { const r = await fetch("/api/rounds", { cache: "no-store" }); if (!r.ok) return; rounds = await r.json(); } catch { return; }
   const sel = $("roundSel"), prev = sel.value;
   if (!rounds.length) { sel.innerHTML = "<option>No rounds recorded yet</option>"; return; }
   sel.innerHTML = rounds.map((r) => {
@@ -880,6 +919,35 @@ function renderReplay() {
 }
 
 let lastState = null, tapeKey = null;
+// ---- Pro / billing
+let ME = { billing: false, paid: true, price: null };
+const priceLabel = () => { const p = ME.price; if (!p) return ""; const amt = p.amount.toLocaleString(undefined, { style: "currency", currency: p.currency.toUpperCase(), minimumFractionDigits: p.amount % 1 ? 2 : 0 }); return ` · ${amt}${p.interval ? "/" + (p.interval === "month" ? "mo" : p.interval) : ""}`; };
+async function loadMe() {
+  try { ME = await (await fetch("/api/me", { cache: "no-store" })).json(); } catch {}
+  const box = $("proBox");
+  if (!ME.billing) { box.innerHTML = ""; }
+  else if (ME.paid) box.innerHTML = `<span class="pill pro">PRO ✓</span><a class="btn" href="/billing">MANAGE</a>`;
+  else box.innerHTML = `<a class="btn proBtn" href="/subscribe">GET PRO${priceLabel()}</a><button class="btn" type="button" data-keydlg>I HAVE A KEY</button>`;
+  applyLock();
+}
+function applyLock() {
+  const locked = ME.billing && !ME.paid;
+  document.body.classList.toggle("locked", locked);
+  $("labLock").hidden = !locked;
+  document.querySelectorAll("[data-pro]").forEach((el) => {
+    let ov = el.querySelector(":scope > .proLock");
+    if (!locked) { ov?.remove(); return; }
+    if (ov) return;
+    ov = document.createElement("div"); ov.className = "proLock";
+    ov.innerHTML = `<b>PRO</b><span class="note">${el.id === "actionBox" ? "HOLD and EXIT calls" : "Unlock whales, paper profit, alerts and the LAB."}</span><span class="row2"><a class="btn proBtn" href="/subscribe">UNLOCK${priceLabel()}</a><button class="btn" type="button" data-keydlg>KEY</button></span>`;
+    el.appendChild(ov);
+  });
+  document.querySelectorAll('main[data-tab="lab"] > section:not(#labLock), main[data-tab="lab"] > h3').forEach((el) => (el.style.display = locked ? "none" : ""));
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-keydlg]")) { const d = $("keyDlg"); d.showModal ? d.showModal() : d.setAttribute("open", ""); $("keyInput").focus(); }
+});
+$("keyCancel").addEventListener("click", () => $("keyDlg").close());
 function renderTape(s) {
   const list = s.whales.slice(0, 16);
   const cur = s.market?.ticker;
@@ -900,10 +968,10 @@ function renderTape(s) {
   row.innerHTML = chips + chips; // doubled so the loop is seamless
 }
 function renderMini(s) {
-  const a = s.action, txt = !a ? "—" : a.verb === "WAIT" ? "WAIT" : `${a.verb} ${a.side}`;
-  $("miniCall").textContent = txt; $("miniCall").className = !a || a.verb === "WAIT" ? "UNDETERMINED" : a.verb === "EXIT" ? "DOWN" : a.side;
+  const a = s.action, txt = !a ? "—" : a.verb === "LOCKED" ? s.call : a.verb === "WAIT" ? "WAIT" : `${a.verb} ${a.side}`;
+  $("miniCall").textContent = txt; $("miniCall").className = !a ? "" : a.verb === "LOCKED" ? s.call : a.verb === "WAIT" ? "UNDETERMINED" : a.verb === "EXIT" ? "DOWN" : a.side;
   $("miniLeft").textContent = s.secsLeft != null ? mmss(s.secsLeft) : "—"; $("miniLeft").className = s.secsLeft != null && s.secsLeft <= 60 ? "DOWN" : "";
-  $("miniPnl").textContent = money(s.paper.total, true); $("miniPnl").className = sgnCls(s.paper.total);
+  $("miniPnl").textContent = s.locked ? "PRO" : money(s.paper.total, true); $("miniPnl").className = s.locked ? "" : sgnCls(s.paper.total);
 }
 function renderTab(s) {
   renderProfit(s);
@@ -927,6 +995,7 @@ async function tick() {
     $("feed").textContent = "server offline"; $("feed").className = "pill bad"; return;
   }
   lastState = s;
+  if (Boolean(s.locked) !== (ME.billing && !ME.paid)) loadMe();
   renderTab(s);
   whaleAlert(s);
   if (tab === "live") renderPaperCard(s);
@@ -960,7 +1029,7 @@ async function tick() {
   alertFor(s);
   $("callSub").textContent = `held ${mmss((s.now - m.openTime) / 1000)} · minute ${s.minute.toFixed(1)} of 15 · ${m.ticker}`;
   const a = s.action;
-  $("actionVerb").textContent = a.verb === "HOLD" ? `HOLD ${a.side}` : a.verb === "EXIT" ? `EXIT ${a.side}` : "WAIT";
+  $("actionVerb").textContent = a.verb === "HOLD" ? `HOLD ${a.side}` : a.verb === "EXIT" ? `EXIT ${a.side}` : a.verb === "LOCKED" ? "PRO" : "WAIT";
   $("actionText").textContent = a.text;
   $("actionBox").className = `action ${a.verb}${a.verb === "HOLD" && a.status !== "ON TRACK" ? " weak" : ""}`;
   if ($("actionVerb").dataset.v && $("actionVerb").dataset.v !== $("actionVerb").textContent) retrigger($("actionVerb"), "pulse");
@@ -1047,7 +1116,7 @@ function drawChart(s) {
   g.fillStyle = s.spot >= m.strike ? "#39e58c" : "#ff5a6e"; g.beginPath(); g.arc(nx, Y(s.spot), 4, 0, 7); g.fill();
 }
 
-showTab(); tick(); setInterval(tick, 1000);
+loadMe(); showTab(); tick(); setInterval(tick, 1000);
 addEventListener("resize", () => tick());
 </script>
 <script>

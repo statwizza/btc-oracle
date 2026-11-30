@@ -30,6 +30,7 @@ Settings (environment variables):
 | `LEARN`        | `1`        | Set to `0` to freeze the settings               |
 | `MIN_ROUNDS_TO_LEARN` | `8` | Full rounds recorded before learning starts     |
 | `DATA_FILE`    | `data/state.json` | Where rounds, trades and settings are saved |
+| Stripe vars    | see below  | Turn on paid Pro access                          |
 
 ## How the numbers are made
 
@@ -40,6 +41,28 @@ Settings (environment variables):
 - **Flip risk**: how close the blend is to 50/50 (100% = coin flip).
 - **Touch odds**: chance price crosses the target at least once before close.
 - **Initial call**: the first UP/DOWN read in each window, locked. The feed logs every change after that.
+
+## Selling access with Stripe
+
+Billing is off until both `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID` are set; until then
+everything is free. With them set:
+
+- **Free:** confidence gauge, market direction, Kalshi market, Bitcoin, scoreboard.
+- **Pro:** HOLD/EXIT calls, whales, paper profit, alerts, and the LAB (replay, learning, trade log).
+
+Visitors click **GET PRO**, pay on Stripe Checkout, and come back unlocked. They get an
+access key to unlock other devices (**I HAVE A KEY**). **MANAGE** opens Stripe's customer
+portal to cancel or change cards. Access is checked against Stripe every few minutes, so
+a cancelled subscription locks again on its own. No database or webhook is needed.
+
+| Variable | Meaning |
+|---|---|
+| `STRIPE_SECRET_KEY` | Secret key from Stripe → Developers → API keys (`sk_test_…` to test, `sk_live_…` for real) |
+| `STRIPE_PRICE_ID` | ID of a recurring price (`price_…`) |
+| `APP_URL` | Optional. Public address, e.g. `https://btc-oracle.onrender.com` |
+| `SESSION_SECRET` | Optional but recommended. Any long random text; signs access keys. Changing it invalidates all keys. |
+
+Turn on the customer portal once: Stripe → Settings → Billing → Customer portal → Save.
 
 ## How it learns
 
