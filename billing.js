@@ -1,23 +1,28 @@
 // Stripe subscriptions for the bot, with no database and no npm packages.
 //
 // How access works:
-//  - /subscribe sends the visitor to a Stripe Checkout page for STRIPE_PRICE_ID.
+//  - /subscribe?plan=weekly|monthly|yearly sends the visitor to Stripe Checkout for that plan's price.
 //  - After paying, Stripe sends them to /auth/success, where we look up their
 //    Stripe customer and give them an access key (customer id + signature),
 //    stored in a cookie and shown on screen for use on other devices.
 //  - On each request we check the signature, then ask Stripe whether that
 //    customer has an active subscription (cached for a few minutes).
 //
-// Env: STRIPE_SECRET_KEY, STRIPE_PRICE_ID (required to turn billing on),
+// Env: STRIPE_SECRET_KEY plus at least one of STRIPE_PRICE_WEEKLY, STRIPE_PRICE_MONTHLY,
+//      STRIPE_PRICE_YEARLY (STRIPE_PRICE_ID also works as the monthly price),
 //      APP_URL (optional, e.g. https://btc-oracle.onrender.com), SESSION_SECRET (optional).
 // Without the two required vars, billing is off and everything is free.
 
 const crypto = require("crypto");
 
 const KEY = process.env.STRIPE_SECRET_KEY || "";
-const PRICE = process.env.STRIPE_PRICE_ID || "";
+const PLANS = [
+  { plan: "weekly", label: "Weekly", price: process.env.STRIPE_PRICE_WEEKLY || "" },
+  { plan: "monthly", label: "Monthly", price: process.env.STRIPE_PRICE_MONTHLY || process.env.STRIPE_PRICE_ID || "" },
+  { plan: "yearly", label: "Yearly", price: process.env.STRIPE_PRICE_YEARLY || "" },
+].filter((p) => p.price);
 const APP_URL = (process.env.APP_URL || "").replace(/\/$/, "");
-const enabled = Boolean(KEY && PRICE);
+const enabled = Boolean(KEY && PLANS.length);
 const SECRET = process.env.SESSION_SECRET || crypto.createHash("sha256").update("btc-oracle:" + (KEY || "dev")).digest("hex");
 const COOKIE = "pro_key";
 const ACTIVE = new Set(["active", "trialing", "past_due"]); // past_due = grace while Stripe retries the card
@@ -86,17 +91,24 @@ async function user(req) {
   return { billing: true, paid: await isActive(customer), customer };
 }
 
-async function price() {
-  if (!enabled) return null;
+// Plans with live amounts from Stripe (cached for an hour).
+async function plans() {
+  if (!enabled) return [];
   if (priceCache && Date.now() - priceCache.at < 60 * 60 * 1000) return priceCache.v;
-  try {
-    const p = await stripe("GET", `/prices/${PRICE}`);
-    priceCache = { at: Date.now(), v: { amount: p.unit_amount / 100, currency: p.currency, interval: p.recurring?.interval || null } };
-  } catch (e) {
-    console.error("Stripe price lookup failed:", e.message);
-    priceCache = { at: Date.now() - 55 * 60 * 1000, v: null }; // retry in ~5 min
+  const out = [];
+  let failed = false;
+  for (const p of PLANS) {
+    try {
+      const pr = await stripe("GET", `/prices/${p.price}`);
+      out.push({ plan: p.plan, label: p.label, amount: pr.unit_amount / 100, currency: pr.currency, interval: pr.recurring?.interval || null, intervalCount: pr.recurring?.interval_count || 1 });
+    } catch (e) {
+      failed = true;
+      console.error(`Stripe price lookup failed for ${p.plan}:`, e.message);
+      out.push({ plan: p.plan, label: p.label, amount: null, currency: null, interval: null, intervalCount: 1 });
+    }
   }
-  return priceCache.v;
+  priceCache = { at: failed ? Date.now() - 55 * 60 * 1000 : Date.now(), v: out }; // retry soon if Stripe failed
+  return out;
 }
 
 // What a free visitor's /api/state looks like: Pro fields emptied, shape kept.
@@ -149,7 +161,7 @@ async function handle(req, res, url) {
   if (p === "/api/me") {
     const u = await user(req);
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ billing: u.billing, paid: u.paid, signedIn: Boolean(u.customer), price: await price() }));
+    res.end(JSON.stringify({ billing: u.billing, paid: u.paid, signedIn: Boolean(u.customer), plans: await plans() }));
     return true;
   }
   if (!enabled) { res.writeHead(303, { Location: "/" }); res.end(); return true; }
@@ -158,7 +170,7 @@ async function handle(req, res, url) {
     if (p === "/subscribe") {
       const s = await stripe("POST", "/checkout/sessions", {
         mode: "subscription",
-        "line_items[0][price]": PRICE,
+        "line_items[0][price]": (PLANS.find((p) => p.plan === url.searchParams.get("plan")) || PLANS.find((p) => p.plan === "monthly") || PLANS[0]).price,
         "line_items[0][quantity]": "1",
         allow_promotion_codes: "true",
         success_url: `${origin(req)}/auth/success?session_id={CHECKOUT_SESSION_ID}`,

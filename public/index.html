@@ -50,6 +50,20 @@
   .tape .proLock { flex-direction: row; }
   .tape .proLock .note { display: none; }
   .proBanner { border-color: var(--up); }
+  dialog#planDlg { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 22px; width: min(760px, calc(100vw - 32px)); box-sizing: border-box; }
+  dialog#planDlg::backdrop { background: rgba(5, 3, 12, .75); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+  dialog#planDlg h2 { font: 900 18px "Orbitron", var(--mono); letter-spacing: .08em; margin: 0 0 6px; }
+  .planGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .plan { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: 14px; border: 1px solid var(--border); background: rgba(12, 6, 26, .7); color: var(--text); text-decoration: none; transition: transform .15s, border-color .15s; }
+  .plan:hover, .plan:focus-visible { transform: translateY(-2px); border-color: var(--accent); outline: none; }
+  .plan.pop { border-color: var(--up); box-shadow: 0 0 22px color-mix(in srgb, var(--up) 25%, transparent); }
+  .plan .tag2 { align-self: flex-start; font: 700 10px var(--mono); letter-spacing: .12em; padding: 2px 8px; border-radius: 999px; background: var(--up); color: #05030c; }
+  .plan .tag2.save { background: var(--warn); }
+  .plan .tag2.ghost { background: transparent; }
+  .plan .pname { font: 900 14px "Orbitron", var(--mono); letter-spacing: .1em; margin-top: 6px; }
+  .plan .pamt { font: 800 30px var(--mono); font-variant-numeric: tabular-nums; }
+  .plan .btn { margin-top: auto; text-align: center; }
+  .plan .note + .btn { margin-top: 10px; }
   dialog#keyDlg { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 20px; width: min(440px, calc(100vw - 32px)); }
   dialog#keyDlg::backdrop { background: rgba(5, 3, 12, .7); }
   dialog#keyDlg h2 { font: 900 15px "Orbitron", var(--mono); letter-spacing: .08em; margin: 0 0 6px; }
@@ -505,6 +519,15 @@
 </div>
 </div>
 
+<dialog id="planDlg" aria-labelledby="planTitle">
+  <h2 id="planTitle">Choose your plan</h2>
+  <p class="note" style="margin:0 0 14px">Every plan unlocks everything: HOLD/EXIT calls, whales, paper profit, alerts and the LAB.</p>
+  <div class="planGrid" id="planGrid"></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap">
+    <span class="note">Secure checkout by Stripe. Cancel anytime from MANAGE.</span>
+    <span style="display:flex;gap:8px"><button class="btn" type="button" data-keydlg>I HAVE A KEY</button><button class="btn" type="button" id="planClose">CLOSE</button></span>
+  </div>
+</dialog>
 <dialog id="keyDlg" aria-labelledby="keyTitle">
   <form method="post" action="/auth/key">
     <h2 id="keyTitle">Enter your access key</h2>
@@ -531,7 +554,7 @@ let alertsOn = false, audio = null, lastAlertKey = null, lastSpot = null, lastCa
 try { alertsOn = localStorage.getItem("alerts") === "1"; } catch {}
 function paintAlerts() { const b = $("alertsBtn"); b.textContent = "ALERTS: " + (alertsOn ? "ON" : "OFF"); b.classList.toggle("on", alertsOn); b.setAttribute("aria-pressed", alertsOn); }
 $("alertsBtn").addEventListener("click", async () => {
-  if (ME.billing && !ME.paid) { location.href = "/subscribe"; return; }
+  if (ME.billing && !ME.paid) { openPlans(); return; }
   alertsOn = !alertsOn; paintAlerts();
   try { localStorage.setItem("alerts", alertsOn ? "1" : "0"); } catch {}
   if (alertsOn) {
@@ -921,7 +944,38 @@ function renderReplay() {
 let lastState = null, tapeKey = null;
 // ---- Pro / billing
 let ME = { billing: false, paid: true, price: null };
-const priceLabel = () => { const p = ME.price; if (!p) return ""; const amt = p.amount.toLocaleString(undefined, { style: "currency", currency: p.currency.toUpperCase(), minimumFractionDigits: p.amount % 1 ? 2 : 0 }); return ` · ${amt}${p.interval ? "/" + (p.interval === "month" ? "mo" : p.interval) : ""}`; };
+const DAYS = { day: 1, week: 7, month: 30.4375, year: 365.25 };
+const UNIT = { day: "day", week: "wk", month: "mo", year: "yr" };
+const fmtAmt = (amount, cur) => amount.toLocaleString(undefined, { style: "currency", currency: cur.toUpperCase(), minimumFractionDigits: amount % 1 ? 2 : 0 });
+const perDay = (p) => (p.amount != null && p.interval ? p.amount / (DAYS[p.interval] * (p.intervalCount || 1)) : null);
+const priceText = (p) => p.amount == null ? "" : `${fmtAmt(p.amount, p.currency)}/${p.intervalCount > 1 ? p.intervalCount + " " : ""}${UNIT[p.interval] || p.interval}`;
+// Button label: the cheapest entry point ("from $4.99/wk"), or the only plan's price.
+const priceLabel = () => {
+  const ps = (ME.plans || []).filter((p) => p.amount != null);
+  if (!ps.length) return "";
+  if (ps.length === 1) return " · " + priceText(ps[0]);
+  const low = ps.reduce((a, b) => (a.amount <= b.amount ? a : b));
+  return " · from " + priceText(low);
+};
+function openPlans() {
+  const ps = ME.plans || [];
+  if (ps.length <= 1) { location.href = "/subscribe" + (ps[0] ? "?plan=" + ps[0].plan : ""); return; }
+  const worst = Math.max(...ps.map(perDay).filter((v) => v != null));
+  $("planGrid").innerHTML = ps.map((p) => {
+    const pd = perDay(p), save = pd != null && worst ? Math.round((1 - pd / worst) * 100) : 0;
+    const per = pd != null && p.interval !== "week" ? `<span class="note">${fmtAmt(pd * 7, p.currency)} per week</span>` : `<span class="note">&nbsp;</span>`;
+    return `<a class="plan${p.plan === "monthly" ? " pop" : ""}" href="/subscribe?plan=${p.plan}">
+      ${p.plan === "monthly" ? '<span class="tag2">MOST POPULAR</span>' : save >= 5 ? `<span class="tag2 save">SAVE ${save}%</span>` : '<span class="tag2 ghost">&nbsp;</span>'}
+      <b class="pname">${esc(p.label)}</b>
+      <span class="pamt">${p.amount == null ? "—" : fmtAmt(p.amount, p.currency)}</span>
+      <span class="note">${p.interval ? "every " + (p.intervalCount > 1 ? p.intervalCount + " " + p.interval + "s" : p.interval) : "price unavailable"}</span>
+      ${per}
+      ${p.plan === "monthly" && save >= 5 ? `<span class="note UP">saves ${save}% vs weekly</span>` : ""}
+      <span class="btn proBtn">CHOOSE</span>
+    </a>`;
+  }).join("");
+  const d = $("planDlg"); d.showModal ? d.showModal() : d.setAttribute("open", "");
+}
 async function loadMe() {
   try { ME = await (await fetch("/api/me", { cache: "no-store" })).json(); } catch {}
   const box = $("proBox");
@@ -945,9 +999,12 @@ function applyLock() {
   document.querySelectorAll('main[data-tab="lab"] > section:not(#labLock), main[data-tab="lab"] > h3').forEach((el) => (el.style.display = locked ? "none" : ""));
 }
 document.addEventListener("click", (e) => {
-  if (e.target.closest("[data-keydlg]")) { const d = $("keyDlg"); d.showModal ? d.showModal() : d.setAttribute("open", ""); $("keyInput").focus(); }
+  const sub = e.target.closest('a[href="/subscribe"]');
+  if (sub) { e.preventDefault(); $("planDlg").open && $("planDlg").close(); openPlans(); return; }
+  if (e.target.closest("[data-keydlg]")) { $("planDlg").open && $("planDlg").close(); const d = $("keyDlg"); d.showModal ? d.showModal() : d.setAttribute("open", ""); $("keyInput").focus(); }
 });
 $("keyCancel").addEventListener("click", () => $("keyDlg").close());
+$("planClose").addEventListener("click", () => $("planDlg").close());
 function renderTape(s) {
   const list = s.whales.slice(0, 16);
   const cur = s.market?.ticker;

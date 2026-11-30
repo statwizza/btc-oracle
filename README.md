@@ -44,8 +44,9 @@ Settings (environment variables):
 
 ## Selling access with Stripe
 
-Billing is off until both `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID` are set; until then
-everything is free. With them set:
+Billing is off until `STRIPE_SECRET_KEY` and at least one plan price are set; until then
+everything is free. Offer any mix of weekly, monthly and yearly plans; with more than one,
+GET PRO opens a plan picker showing each price and the savings on longer plans. With them set:
 
 - **Free:** confidence gauge, market direction, Kalshi market, Bitcoin, scoreboard.
 - **Pro:** HOLD/EXIT calls, whales, paper profit, alerts, and the LAB (replay, learning, trade log).
@@ -58,7 +59,9 @@ a cancelled subscription locks again on its own. No database or webhook is neede
 | Variable | Meaning |
 |---|---|
 | `STRIPE_SECRET_KEY` | Secret key from Stripe → Developers → API keys (`sk_test_…` to test, `sk_live_…` for real) |
-| `STRIPE_PRICE_ID` | ID of a recurring price (`price_…`) |
+| `STRIPE_PRICE_WEEKLY` | Price ID (`price_…`) of a weekly recurring price |
+| `STRIPE_PRICE_MONTHLY` | Price ID of a monthly recurring price (`STRIPE_PRICE_ID` also works) |
+| `STRIPE_PRICE_YEARLY` | Price ID of a yearly recurring price |
 | `APP_URL` | Optional. Public address, e.g. `https://btc-oracle.onrender.com` |
 | `SESSION_SECRET` | Optional but recommended. Any long random text; signs access keys. Changing it invalidates all keys. |
 
