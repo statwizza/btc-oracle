@@ -77,6 +77,35 @@
   .action.EXIT { border-color: var(--down); background: color-mix(in srgb, var(--down) 10%, transparent); }
   .action.EXIT small, .action.EXIT .actionVerb { color: var(--down); }
   .note { color: var(--muted); font-size: 12px; }
+  nav.tabs { display: flex; gap: 6px; padding: 10px 16px 0; overflow-x: auto; max-width: 1400px; margin: 0 auto; scrollbar-width: none; }
+  nav.tabs a { font: 600 12px var(--mono); letter-spacing: .08em; color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 10px 10px 0 0; border: 1px solid transparent; border-bottom: 0; white-space: nowrap; }
+  nav.tabs a:hover { color: var(--text); }
+  nav.tabs a.active { color: var(--text); background: var(--panel); border-color: var(--border); }
+  nav.tabs a:focus-visible { outline: 2px solid var(--accent); }
+  main[hidden] { display: none !important; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .kpis .tile b { font-size: 22px; }
+  canvas.chart { width: 100%; height: 260px; display: block; }
+  canvas.chart.short { height: 180px; }
+  .whale { display: grid; grid-template-columns: 92px 54px minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 8px; background: #0f0820; margin-bottom: 6px; font: 12px var(--mono); border-left: 3px solid var(--border); }
+  .whale.UP { border-left-color: var(--up); } .whale.DOWN { border-left-color: var(--down); }
+  .whale .src { font-weight: 700; color: var(--accent); }
+  .whale.new { animation: flashUp 1.2s; }
+  .whale b { font-size: 13px; }
+  .pressure { display: flex; height: 22px; border-radius: 6px; overflow: hidden; font: 700 11px/22px var(--mono); color: var(--bg); }
+  .pressure div { text-align: center; transition: width .5s; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .tbl-wrap { overflow-x: auto; }
+  .tbl-wrap table td, .tbl-wrap table th { white-space: nowrap; }
+  .pos { color: var(--up); } .neg { color: var(--down); }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  select, input[type=range] { accent-color: var(--accent); }
+  select { background: #0f0820; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font: 12px var(--mono); max-width: 100%; }
+  input[type=range] { flex: 1 1 200px; min-width: 0; }
+  .paramGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+  .paramGrid .tile b { font-size: 20px; }
+  .steps { display: flex; gap: 3px; margin-top: 6px; }
+  .steps i { flex: 1; height: 6px; border-radius: 3px; background: #2a1a47; }
+  .steps i.on { background: var(--accent); }
   .err { color: var(--down); font: 12px var(--mono); }
   @media (max-width: 420px) { .grid4 { grid-template-columns: 1fr 1fr; } main { padding: 12px 16px; } }
 </style>
@@ -90,8 +119,16 @@
     <span id="feed" class="pill">connecting…</span>
   </div>
 </header>
+<nav class="tabs" id="tabs" aria-label="Sections">
+  <a href="#live" data-tab="live">LIVE</a>
+  <a href="#btc" data-tab="btc">BTC</a>
+  <a href="#whales" data-tab="whales">WHALES</a>
+  <a href="#profit" data-tab="profit">PROFIT</a>
+  <a href="#replay" data-tab="replay">REPLAY</a>
+  <a href="#learning" data-tab="learning">LEARNING</a>
+</nav>
 
-<main>
+<main data-tab="live">
   <section class="card">
     <h2>Confidence · model + market</h2>
     <svg class="gauge" viewBox="0 0 200 120">
@@ -169,15 +206,172 @@
     <div id="scoreList"></div>
   </section>
 
+  <section class="card">
+    <h2>This round · paper trade</h2>
+    <div id="ptSide" class="big UNDETERMINED" style="font-size:30px">NO POSITION</div>
+    <div class="note" id="ptText">The bot buys $<span class="stake">10</span> of the called side when it locks a call.</div>
+    <div class="grid2">
+      <div class="tile"><small>ENTRY</small><b id="ptEntry">—</b></div>
+      <div class="tile"><small>NOW WORTH</small><b id="ptNow">—</b></div>
+    </div>
+    <div class="row" style="margin-top:10px"><span>Kalshi money on UP vs DOWN</span><b id="ptFlow">—</b></div>
+    <div class="pressure" style="margin-top:6px"><div id="flowUp" style="width:50%;background:var(--up)"></div><div id="flowDown" style="width:50%;background:var(--down)"></div></div>
+    <div class="row" style="margin-top:10px"><span>Total paper profit</span><b id="ptTotal">—</b></div>
+  </section>
+
   <section class="card wide">
     <h2>Live window chart <span class="note" style="letter-spacing:0;text-transform:none">· purple price · dashed target · shaded ±1σ path to close</span></h2>
     <canvas id="chart"></canvas>
   </section>
 
   <section class="card wide note">
-    Read-only analytics. No trades are placed. Over 15 minutes, BTC moves close to randomly. Kalshi's price already reflects what
+    Paper trading only: no real money is used and no orders are sent. Over 15 minutes, BTC moves close to randomly. Kalshi's price already reflects what
     traders know, and the model here is a plain volatility estimate, so don't treat any reading as an edge.
     <div id="errs" class="err"></div>
+  </section>
+</main>
+
+<main data-tab="btc" hidden>
+  <section class="card wide">
+    <h2>Bitcoin · live (Coinbase BTC-USD)</h2>
+    <div class="kpis">
+      <div class="tile" id="bSpotTile"><small>PRICE</small><b id="bSpot">—</b></div>
+      <div class="tile"><small>1H CHANGE</small><b id="b1h">—</b></div>
+      <div class="tile"><small>24H CHANGE</small><b id="b24">—</b></div>
+      <div class="tile"><small>24H HIGH</small><b id="bHigh">—</b></div>
+      <div class="tile"><small>24H LOW</small><b id="bLow">—</b></div>
+      <div class="tile"><small>24H VOLUME</small><b id="bVol">—</b></div>
+      <div class="tile"><small>1-MIN σ</small><b id="bSig">—</b></div>
+    </div>
+  </section>
+  <section class="card wide">
+    <h2>Last hour · 1-minute candles</h2>
+    <canvas class="chart" id="candleChart"></canvas>
+  </section>
+  <section class="card">
+    <h2>Buyers vs sellers · last 5 min</h2>
+    <div class="pressure"><div id="pBuy" style="width:50%;background:var(--up)">BUY</div><div id="pSell" style="width:50%;background:var(--down)">SELL</div></div>
+    <div class="row" style="margin-top:10px"><span>Market buys</span><b id="pBuyUsd" class="UP">—</b></div>
+    <div class="row"><span>Market sells</span><b id="pSellUsd" class="DOWN">—</b></div>
+    <div class="note" style="margin-top:8px">Dollar value of Coinbase trades where the buyer (or seller) crossed the spread.</div>
+  </section>
+  <section class="card">
+    <h2>Latest BTC whale prints</h2>
+    <div id="btcWhales" class="note">No large BTC trades seen yet.</div>
+  </section>
+</main>
+
+<main data-tab="whales" hidden>
+  <section class="card wide">
+    <h2>Whale tracker</h2>
+    <div class="kpis">
+      <div class="tile"><small>KALSHI WHALES THIS ROUND</small><b id="wCount">—</b></div>
+      <div class="tile"><small>WHALE $ ON UP</small><b id="wUp" class="UP">—</b></div>
+      <div class="tile"><small>WHALE $ ON DOWN</small><b id="wDown" class="DOWN">—</b></div>
+      <div class="tile"><small>MONEY FLOW PICKED WINNER</small><b id="wRecord">—</b></div>
+    </div>
+    <div class="note" style="margin-top:10px" id="wCfg">—</div>
+  </section>
+  <section class="card">
+    <h2>Kalshi whales · big bets on this market</h2>
+    <div id="kWhales" class="note">No large Kalshi bets yet.</div>
+  </section>
+  <section class="card">
+    <h2>BTC whales · big Coinbase trades</h2>
+    <div id="cWhales" class="note">No large BTC trades seen yet.</div>
+  </section>
+</main>
+
+<main data-tab="profit" hidden>
+  <section class="card wide">
+    <h2>Paper profit tracker</h2>
+    <div class="kpis">
+      <div class="tile"><small>TOTAL P&amp;L</small><b id="pfTotal">—</b></div>
+      <div class="tile"><small>TRADES</small><b id="pfTrades">—</b></div>
+      <div class="tile"><small>WIN RATE</small><b id="pfWin">—</b></div>
+      <div class="tile"><small>AVG PER TRADE</small><b id="pfAvg">—</b></div>
+      <div class="tile"><small>BEST</small><b id="pfBest" class="UP">—</b></div>
+      <div class="tile"><small>WORST</small><b id="pfWorst" class="DOWN">—</b></div>
+    </div>
+    <div class="note" style="margin-top:10px" id="pfNote">—</div>
+  </section>
+  <section class="card wide">
+    <h2>Equity curve</h2>
+    <canvas class="chart short" id="equityChart"></canvas>
+    <div class="note" id="eqEmpty">The curve starts after the first round settles.</div>
+  </section>
+  <section class="card wide">
+    <h2>Trade log</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th style="text-align:left">ROUND</th><th>SIDE</th><th>ENTRY</th><th>EXIT</th><th>RESULT</th><th>CONTRACTS</th><th>P&amp;L</th></tr></thead>
+        <tbody id="ledger"><tr><td colspan="7" style="text-align:left" class="note">No settled trades yet.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<main data-tab="replay" hidden>
+  <section class="card wide">
+    <h2>Trade replay</h2>
+    <div class="controls">
+      <label class="note" for="roundSel">Round</label>
+      <select id="roundSel"><option>Loading rounds…</option></select>
+      <button class="btn" id="playBtn" type="button">PLAY</button>
+      <select id="speedSel" aria-label="Playback speed">
+        <option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="120">120×</option>
+      </select>
+    </div>
+    <div class="controls">
+      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Replay position">
+      <span class="note" id="scrubLbl" style="font-family:var(--mono)">—</span>
+    </div>
+    <canvas class="chart" id="replayChart"></canvas>
+    <div class="note" style="margin-top:6px">Purple: BTC price · dashed: target · green/red band below: blended P(UP) · ▲▼ markers: whales · flags: entry and exit</div>
+  </section>
+  <section class="card">
+    <h2>At this moment</h2>
+    <div class="row"><span>Time left</span><b id="rpLeft">—</b></div>
+    <div class="row"><span>Spot</span><b id="rpSpot">—</b></div>
+    <div class="row"><span>Spot vs target</span><b id="rpDiff">—</b></div>
+    <div class="row"><span>Model P(UP)</span><b id="rpModel">—</b></div>
+    <div class="row"><span>Kalshi P(UP)</span><b id="rpMarket">—</b></div>
+    <div class="row"><span>YES ask / NO ask</span><b id="rpAsks">—</b></div>
+    <div class="row"><span>Bot status</span><b id="rpStatus">—</b></div>
+  </section>
+  <section class="card">
+    <h2>How it played out</h2>
+    <div id="rpSummary" class="note">Pick a round to replay.</div>
+  </section>
+</main>
+
+<main data-tab="learning" hidden>
+  <section class="card wide">
+    <h2>Bot settings · tuned after every round</h2>
+    <div class="paramGrid" id="params"></div>
+    <div class="note" style="margin-top:12px" id="learnStatus">—</div>
+  </section>
+  <section class="card">
+    <h2>Who predicts better</h2>
+    <div class="row"><span>Model error (Brier)</span><b id="brModel">—</b></div>
+    <div class="row"><span>Kalshi price error (Brier)</span><b id="brMarket">—</b></div>
+    <div class="note" id="brNote" style="margin-top:8px">Lower is better. 0.25 is what always guessing 50% scores.</div>
+  </section>
+  <section class="card">
+    <h2>Best settings in replay</h2>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th style="text-align:left">TRUST MODEL</th><th>CALL AT</th><th>EXIT AFTER</th><th>TRADES</th><th>P&amp;L</th></tr></thead>
+      <tbody id="leader"><tr><td colspan="5" class="note" style="text-align:left">Appears once enough rounds are recorded.</td></tr></tbody>
+    </table></div>
+  </section>
+  <section class="card">
+    <h2>Change log</h2>
+    <div id="learnLog" class="note">No changes yet.</div>
+  </section>
+  <section class="card wide note">
+    How it learns: after each settled round, the bot replays its recorded rounds (up to the last 50) with 125 combinations of its three settings
+    and checks which would have made the most paper profit. If that beats the current settings by enough, it moves each setting one step toward it.
+    Settings that scored well on past rounds often do worse on new ones, so judge it by the PROFIT tab, which only counts trades made live.
   </section>
 </main>
 
@@ -246,6 +440,316 @@ function renderScore(s) {
       <span>result <b class="${x.result}">${x.result}</b></span></div>`).join("");
 }
 
+// ---- tabs
+const TABS = ["live", "btc", "whales", "profit", "replay", "learning"];
+let tab = "live";
+function showTab() {
+  const h = location.hash.slice(1);
+  tab = TABS.includes(h) ? h : "live";
+  document.querySelectorAll("main[data-tab]").forEach((m) => (m.hidden = m.dataset.tab !== tab));
+  document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
+  if (tab === "replay") loadRounds();
+  if (lastState) renderTab(lastState);
+}
+addEventListener("hashchange", showTab);
+const money = (v, sign = false) => v == null ? "—" : (sign && v > 0 ? "+" : v < 0 ? "−" : "") + "$" + Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const kusd = (v) => v == null ? "—" : v >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? "$" + (v / 1e3).toFixed(1) + "k" : "$" + v.toFixed(0);
+const sgnCls = (v) => (v == null || v === 0 ? "" : v > 0 ? "pos" : "neg");
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function setupCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  g.font = "11px monospace";
+  return { g, W, H };
+}
+function yAxis(g, lo, hi, Y, W, padL, fmt) {
+  g.strokeStyle = "#2a1a47"; g.fillStyle = "#9b8cb8"; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + ((hi - lo) * i) / 4;
+    g.beginPath(); g.moveTo(padL, Y(v)); g.lineTo(W - 10, Y(v)); g.stroke();
+    g.fillText(fmt(v), 4, Y(v) + 4);
+  }
+}
+
+// ---- live: paper trade card
+function renderPaperCard(s) {
+  document.querySelectorAll(".stake").forEach((e) => (e.textContent = s.paper.stake));
+  $("ptTotal").textContent = money(s.paper.total, true); $("ptTotal").className = sgnCls(s.paper.total);
+  const w = s.window, ot = w?.openTrade, m = s.market;
+  const f = w?.flow || { up: 0, down: 0 }, ft = f.up + f.down;
+  $("ptFlow").textContent = ft ? `${kusd(f.up)} / ${kusd(f.down)}` : "—";
+  $("flowUp").style.width = (ft ? (f.up / ft) * 100 : 50) + "%"; $("flowDown").style.width = (ft ? (f.down / ft) * 100 : 50) + "%";
+  if (!ot) { $("ptSide").textContent = "NO POSITION"; $("ptSide").className = "big UNDETERMINED"; $("ptEntry").textContent = "—"; $("ptNow").textContent = "—"; $("ptText").innerHTML = `The bot buys $<span class="stake">${s.paper.stake}</span> of the called side when it locks a call.`; return; }
+  $("ptSide").textContent = (ot.exited ? "SOLD " : "LONG ") + (ot.side === "UP" ? "YES" : "NO");
+  $("ptSide").className = "big " + (ot.exited ? "UNDETERMINED" : ot.side);
+  if (!ot.entryPrice) { $("ptEntry").textContent = "no fill"; $("ptNow").textContent = "—"; $("ptText").textContent = "The call locked but there was no valid ask to buy at."; return; }
+  const contracts = Math.floor((s.paper.stake * 100) / ot.entryPrice);
+  const bid = ot.side === "UP" ? m?.yesBid : m?.noBid;
+  const nowC = ot.exited ? ot.exitPrice : bid;
+  $("ptEntry").textContent = `${contracts} @ ${ot.entryPrice}¢`;
+  const pl = nowC != null ? (contracts * (nowC - ot.entryPrice)) / 100 : null;
+  $("ptNow").textContent = pl == null ? "—" : money(pl, true); $("ptNow").className = sgnCls(pl);
+  $("ptText").textContent = ot.exited ? `Sold at ${ot.exitPrice ?? "—"}¢ on the EXIT signal.` : `Pays $${contracts} if ${ot.side} wins. "Now worth" is what selling at the bid would give, before fees.`;
+}
+
+// ---- BTC tab
+let lastBtcSpot = null;
+function renderBtc(s) {
+  const b = s.btc, st = b.stats;
+  $("bSpot").textContent = usd(s.spot);
+  if (lastBtcSpot != null && s.spot !== lastBtcSpot) retrigger($("bSpotTile"), s.spot > lastBtcSpot ? "flash-up" : "flash-down");
+  lastBtcSpot = s.spot;
+  const ch = (v) => (v == null ? "—" : (v >= 0 ? "+" : "") + (v * 100).toFixed(2) + "%");
+  $("b1h").textContent = ch(b.change1h); $("b1h").className = sgnCls(b.change1h);
+  const c24 = st && s.spot ? s.spot / st.open - 1 : null;
+  $("b24").textContent = ch(c24); $("b24").className = sgnCls(c24);
+  $("bHigh").textContent = usd(st?.high); $("bLow").textContent = usd(st?.low);
+  $("bVol").textContent = st ? st.volume.toLocaleString(undefined, { maximumFractionDigits: 0 }) + " BTC" : "—";
+  $("bSig").textContent = s.sigma1mUsd ? "$" + s.sigma1mUsd.toFixed(2) : "—";
+  const { buyUsd, sellUsd } = b.pressure, tot = buyUsd + sellUsd;
+  const bp = tot ? buyUsd / tot : 0.5;
+  $("pBuy").style.width = bp * 100 + "%"; $("pSell").style.width = (1 - bp) * 100 + "%";
+  $("pBuy").textContent = tot ? `BUY ${(bp * 100).toFixed(0)}%` : "BUY"; $("pSell").textContent = tot ? `SELL ${((1 - bp) * 100).toFixed(0)}%` : "SELL";
+  $("pBuyUsd").textContent = kusd(buyUsd); $("pSellUsd").textContent = kusd(sellUsd);
+  renderWhaleList("btcWhales", s.whales.filter((w) => w.src === "btc").slice(0, 8), "No large BTC trades seen yet.");
+  drawCandles(b.candles, s);
+}
+function drawCandles(c, s) {
+  const { g, W, H } = setupCanvas($("candleChart"));
+  if (!c.length) { g.fillStyle = "#9b8cb8"; g.fillText("Waiting for candle data…", 20, 30); return; }
+  let lo = Math.min(...c.map((x) => x.l)), hi = Math.max(...c.map((x) => x.h));
+  const pad = (hi - lo) * 0.08 || 10; lo -= pad; hi += pad;
+  const padL = 70, Y = (v) => 10 + (1 - (v - lo) / (hi - lo)) * (H - 30);
+  yAxis(g, lo, hi, Y, W, padL, (v) => "$" + v.toFixed(0));
+  const bw = (W - padL - 10) / 60;
+  c.forEach((x, i) => {
+    const cx = padL + i * bw + bw / 2, up = x.c >= x.o;
+    g.strokeStyle = g.fillStyle = up ? "#39e58c" : "#ff5a6e";
+    g.beginPath(); g.moveTo(cx, Y(x.h)); g.lineTo(cx, Y(x.l)); g.stroke();
+    const top = Y(Math.max(x.o, x.c)), h = Math.max(1, Math.abs(Y(x.o) - Y(x.c)));
+    g.fillRect(cx - bw * 0.35, top, bw * 0.7, h);
+  });
+  if (s.market?.strike && s.market.strike > lo && s.market.strike < hi) {
+    g.setLineDash([6, 5]); g.strokeStyle = "#ffb020"; g.beginPath(); g.moveTo(padL, Y(s.market.strike)); g.lineTo(W - 10, Y(s.market.strike)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#ffb020"; g.fillText("Kalshi target", W - 96, Y(s.market.strike) - 4);
+  }
+  g.fillStyle = "#9b8cb8";
+  [0, 15, 30, 45, 59].forEach((i) => c[i] && g.fillText(new Date(c[i].t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), padL + i * bw - 14, H - 4));
+}
+
+// ---- whales
+const seenWhales = new Set();
+function renderWhaleList(id, list, empty) {
+  const el = $(id);
+  if (!list.length) { el.className = "note"; el.textContent = empty; return; }
+  el.className = "";
+  el.innerHTML = list.map((w) => {
+    const key = w.src + w.t + w.usd, isNew = seenWhales.size && !seenWhales.has(key);
+    seenWhales.add(key);
+    const what = w.src === "kalshi" ? `${w.count.toLocaleString()} ${w.side === "UP" ? "YES" : "NO"} @ ${w.price}¢` : `${w.side === "UP" ? "bought" : "sold"} ${w.size} BTC`;
+    return `<div class="whale ${w.side}${isNew ? " new" : ""}"><time class="note" style="white-space:nowrap">${new Date(w.t).toLocaleTimeString()}</time><span class="src">${w.src === "kalshi" ? "KALSHI" : "BTC"}</span><span>${esc(what)}</span><b class="${w.side}">${kusd(w.usd)}</b></div>`;
+  }).join("");
+}
+let lastWhaleAlert = null;
+function renderWhales(s) {
+  const cur = s.market?.ticker;
+  const k = s.whales.filter((w) => w.src === "kalshi" && w.ticker === cur);
+  const up = k.filter((w) => w.side === "UP").reduce((a, w) => a + w.usd, 0), dn = k.filter((w) => w.side === "DOWN").reduce((a, w) => a + w.usd, 0);
+  $("wCount").textContent = k.length; $("wUp").textContent = kusd(up); $("wDown").textContent = kusd(dn);
+  const fr = s.flowRecord;
+  $("wRecord").textContent = fr.total ? `${fr.right}/${fr.total} (${((fr.right / fr.total) * 100).toFixed(0)}%)` : "—";
+  $("wCfg").textContent = `Whale = a Kalshi bet of ${kusd(s.whaleCfg.kalshiUsd)}+ or a Coinbase trade of ${s.whaleCfg.btc}+ BTC. "Money flow picked winner" counts rounds where more Kalshi money went to the side that won.`;
+  renderWhaleList("kWhales", s.whales.filter((w) => w.src === "kalshi").slice(0, 15), "No large Kalshi bets yet.");
+  renderWhaleList("cWhales", s.whales.filter((w) => w.src === "btc").slice(0, 15), "No large BTC trades seen yet.");
+}
+function whaleAlert(s) {
+  const top = s.whales.find((w) => w.src === "kalshi");
+  if (!top) return;
+  const key = top.t + ":" + top.usd;
+  if (lastWhaleAlert && key !== lastWhaleAlert && alertsOn) beep([300, 300], "triangle");
+  lastWhaleAlert = key;
+}
+
+// ---- profit
+function renderProfit(s) {
+  const p = s.paper;
+  $("pfTotal").textContent = money(p.total, true); $("pfTotal").className = sgnCls(p.total);
+  $("pfTrades").textContent = p.trades;
+  $("pfWin").textContent = p.trades ? ((p.wins / p.trades) * 100).toFixed(0) + "%" : "—";
+  const avg = p.trades ? p.total / p.trades : null;
+  $("pfAvg").textContent = money(avg, true); $("pfAvg").className = sgnCls(avg);
+  $("pfBest").textContent = money(p.best, true); $("pfWorst").textContent = money(p.worst, true);
+  $("pfNote").textContent = `Pretend money: $${p.stake} per round, bought at the real ask, sold at the real bid on EXIT, Kalshi's fee included. Resets if the server restarts without saved data.`;
+  $("ledger").innerHTML = p.ledger.length ? p.ledger.map((x) => `<tr>
+    <td style="text-align:left">${esc(x.ticker.split("-").slice(-2).join("-"))}</td>
+    <td class="${x.side}">${x.side === "UP" ? "YES" : "NO"}</td><td>${x.entryPrice}¢</td><td>${x.exitPrice != null ? x.exitPrice + "¢" : "held"}</td>
+    <td class="${x.result}">${x.result}</td><td>${x.contracts}</td><td class="${sgnCls(x.pnl)}">${money(x.pnl, true)}</td></tr>`).join("")
+    : `<tr><td colspan="7" style="text-align:left" class="note">No settled trades yet.</td></tr>`;
+  $("eqEmpty").hidden = p.equity.length > 0;
+  const { g, W, H } = setupCanvas($("equityChart"));
+  if (!p.equity.length) return;
+  const pts = [[p.equity[0][0] - 1, 0], ...p.equity];
+  const vals = pts.map((x) => x[1]);
+  let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals); const pad = (hi - lo) * 0.1 || 5; lo -= pad; hi += pad;
+  const padL = 70, X = (i) => padL + (i / Math.max(1, pts.length - 1)) * (W - padL - 10), Y = (v) => 10 + (1 - (v - lo) / (hi - lo)) * (H - 30);
+  yAxis(g, lo, hi, Y, W, padL, (v) => money(v));
+  g.strokeStyle = "#9b8cb8"; g.beginPath(); g.moveTo(padL, Y(0)); g.lineTo(W - 10, Y(0)); g.stroke();
+  const endUp = vals.at(-1) >= 0, col = endUp ? "#39e58c" : "#ff5a6e";
+  g.beginPath(); pts.forEach((x, i) => (i ? g.lineTo(X(i), Y(x[1])) : g.moveTo(X(i), Y(x[1]))));
+  g.strokeStyle = col; g.lineWidth = 2; g.stroke();
+  g.lineTo(X(pts.length - 1), Y(0)); g.lineTo(X(0), Y(0)); g.closePath();
+  g.fillStyle = endUp ? "rgba(57,229,140,.12)" : "rgba(255,90,110,.12)"; g.fill();
+  g.fillStyle = col; g.beginPath(); g.arc(X(pts.length - 1), Y(vals.at(-1)), 4, 0, 7); g.fill();
+}
+
+// ---- learning
+const pLabel = { weight: "Trust in own model", entry: "Confidence to make a call", exitSecs: "Flip must last before EXIT" };
+const pFmt = { weight: (v) => (v * 100).toFixed(0) + "%", entry: (v) => (v * 100).toFixed(0) + "%", exitSecs: (v) => (v === 0 ? "never exit" : v + "s") };
+function renderLearning(s) {
+  const L = s.learn;
+  $("params").innerHTML = Object.keys(pLabel).map((k) => {
+    const g = s.grid[k], i = g.indexOf(s.params[k]);
+    return `<div class="tile"><small>${pLabel[k].toUpperCase()}</small><b>${pFmt[k](s.params[k])}</b><div class="steps">${g.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")}</div></div>`;
+  }).join("");
+  $("learnStatus").textContent = L.status || `Collecting data: needs ${L.minRounds} full rounds before it starts adjusting.`;
+  const c = L.calib;
+  $("brModel").textContent = c ? c.model.toFixed(3) : "—"; $("brMarket").textContent = c ? c.market.toFixed(3) : "—";
+  if (c) {
+    $("brModel").className = c.model <= c.market ? "pos" : "neg"; $("brMarket").className = c.market <= c.model ? "pos" : "neg";
+    $("brNote").textContent = `${c.samples} samples. Lower is better; always guessing 50% scores 0.25. ${c.model < c.market ? "The model is currently beating Kalshi's price." : "Kalshi's price is currently beating the model."}`;
+  }
+  if (L.leaderboard?.length) $("leader").innerHTML = L.leaderboard.map((x) => `<tr><td style="text-align:left">${pFmt.weight(x.params.weight)}</td><td>${pFmt.entry(x.params.entry)}</td><td>${pFmt.exitSecs(x.params.exitSecs)}</td><td>${x.trades}</td><td class="${sgnCls(x.pnl)}">${money(x.pnl, true)}</td></tr>`).join("");
+  if (L.history?.length) {
+    $("learnLog").className = "";
+    $("learnLog").innerHTML = L.history.slice(0, 12).map((h) => {
+      const ch = Object.keys(pLabel).filter((k) => h.from[k] !== h.to[k]).map((k) => `${pLabel[k]} ${pFmt[k](h.from[k])} → <b>${pFmt[k](h.to[k])}</b>`).join(" · ");
+      return `<div class="scoreRow" style="grid-template-columns:auto 1fr"><time class="note">${clock(h.at)}</time><span>${ch}<br><span class="note">replay over ${h.rounds} rounds: ${money(h.before, true)} → ${money(h.after, true)}</span></span></div>`;
+    }).join("");
+  }
+}
+
+// ---- replay
+let rounds = [], rp = null, rpIdx = 0, rpTimer = null, roundsLoadedAt = 0, rpFetched = 0;
+async function loadRounds() {
+  if (Date.now() - roundsLoadedAt < 15000 && rounds.length) return;
+  roundsLoadedAt = Date.now();
+  try { rounds = await (await fetch("/api/rounds", { cache: "no-store" })).json(); } catch { return; }
+  const sel = $("roundSel"), prev = sel.value;
+  if (!rounds.length) { sel.innerHTML = "<option>No rounds recorded yet</option>"; return; }
+  sel.innerHTML = rounds.map((r) => {
+    const t = new Date(r.openTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const tag = r.live ? "LIVE NOW" : r.result ? `${r.call ? "called " + r.call : "no call"} · result ${r.result}${r.pnl != null ? " · " + money(r.pnl, true) : ""}` : "waiting for result";
+    return `<option value="${esc(r.ticker)}">${t} · ${tag}${r.complete ? "" : " · partial"}</option>`;
+  }).join("");
+  if (prev && rounds.some((r) => r.ticker === prev)) sel.value = prev; else openRound(sel.value);
+}
+$("roundSel").addEventListener("change", (e) => openRound(e.target.value));
+async function openRound(ticker) {
+  stopPlay();
+  try {
+    const r = await fetch("/api/round?ticker=" + encodeURIComponent(ticker), { cache: "no-store" });
+    if (!r.ok) return;
+    rp = await r.json(); rpFetched = Date.now();
+  } catch { return; }
+  $("scrub").max = Math.max(0, rp.ticks.length - 1); rpIdx = rp.ticks.length - 1; $("scrub").value = rpIdx;
+  renderReplay();
+}
+function stopPlay() { clearInterval(rpTimer); rpTimer = null; $("playBtn").textContent = "PLAY"; $("playBtn").classList.remove("on"); }
+$("playBtn").addEventListener("click", () => {
+  if (!rp || !rp.ticks.length) return;
+  if (rpTimer) return stopPlay();
+  if (rpIdx >= rp.ticks.length - 1) rpIdx = 0;
+  $("playBtn").textContent = "PAUSE"; $("playBtn").classList.add("on");
+  rpTimer = setInterval(() => {
+    rpIdx = Math.min(rp.ticks.length - 1, rpIdx + Math.max(1, Math.round(Number($("speedSel").value) / 10)));
+    $("scrub").value = rpIdx; renderReplay();
+    if (rpIdx >= rp.ticks.length - 1) stopPlay();
+  }, 100);
+});
+$("scrub").addEventListener("input", (e) => { rpIdx = Number(e.target.value); renderReplay(); });
+
+function renderReplay() {
+  if (!rp || !rp.ticks.length) { $("rpSummary").textContent = "This round has no recorded data yet."; return; }
+  const T = rp.ticks, k = T[rpIdx], w = rp.params.weight;
+  const pb = (x) => (x[2] != null && x[3] != null ? w * x[2] + (1 - w) * x[3] : x[2] ?? x[3]);
+  const secsLeft = Math.max(0, (rp.closeTime - k[0]) / 1000);
+  $("scrubLbl").textContent = `${mmss((k[0] - rp.openTime) / 1000)} / ${mmss((rp.closeTime - rp.openTime) / 1000)}`;
+  $("rpLeft").textContent = mmss(secsLeft); $("rpSpot").textContent = usd(k[1]);
+  const d = rp.strike ? k[1] - rp.strike : null;
+  $("rpDiff").textContent = d == null ? "—" : `${d >= 0 ? "+" : "−"}$${Math.abs(d).toFixed(2)}`; $("rpDiff").className = d == null ? "" : d >= 0 ? "UP" : "DOWN";
+  $("rpModel").textContent = pct(k[2]); $("rpMarket").textContent = pct(k[3]);
+  $("rpAsks").textContent = `${k[4] ?? "—"}¢ / ${k[6] ?? "—"}¢`;
+  const ic = rp.initialCall;
+  let st = "WAIT";
+  if (ic && k[0] >= ic.at) st = rp.exitAt && k[0] >= rp.exitAt ? `EXIT ${ic.call}` : `HOLD ${ic.call}`;
+  $("rpStatus").textContent = st; $("rpStatus").className = st.startsWith("EXIT") ? "DOWN" : st === "WAIT" ? "UNDETERMINED" : ic.call;
+
+  const tr = rp.trade, wi = rp.whatIf;
+  const lines = [];
+  lines.push(ic ? `Called <b class="${ic.call}">${ic.call}</b> at minute ${ic.minute.toFixed(1)} with ${pct(ic.prob, 0)} confidence${ic.entryPrice ? `, paper-bought at ${ic.entryPrice}¢` : ""}.` : "The bot never reached its confidence level, so it made no call.");
+  if (rp.exitAt) lines.push(`EXIT fired at ${mmss((rp.exitAt - rp.openTime) / 1000)}${rp.exitPrice ? `, sold at ${rp.exitPrice}¢` : ""}.`);
+  lines.push(rp.result ? `Official result: <b class="${rp.result}">${rp.result}</b>.` : "Waiting for Kalshi's official result.");
+  if (tr) lines.push(`Paper P&amp;L: <b class="${sgnCls(tr.pnl)}">${money(tr.pnl, true)}</b>.`);
+  const f = rp.flow, ft = f.up + f.down;
+  if (ft) lines.push(`Kalshi money: ${kusd(f.up)} on UP, ${kusd(f.down)} on DOWN. Whales: ${rp.whales.filter((x) => x.src === "kalshi").length}.`);
+  if (wi) lines.push(`With today's learned settings it would have ${wi.side ? `called ${wi.side}${wi.exitAt ? " and exited" : ""}` : "made no call"}${wi.trade ? `, for ${money(wi.trade.pnl, true)}` : ""}.`);
+  lines.push(`<span class="note">Settings used: trust model ${pFmt.weight(rp.params.weight)}, call at ${pFmt.entry(rp.params.entry)}, exit after ${pFmt.exitSecs(rp.params.exitSecs)}.</span>`);
+  $("rpSummary").className = ""; $("rpSummary").innerHTML = lines.map((l) => `<p style="margin:0 0 8px">${l}</p>`).join("");
+
+  // chart: price on top 70%, P(UP) band at bottom
+  const { g, W, H } = setupCanvas($("replayChart"));
+  const t0 = rp.openTime, t1 = rp.closeTime, padL = 70;
+  const X = (t) => padL + ((t - t0) / (t1 - t0)) * (W - padL - 10);
+  const priceH = H * 0.68;
+  const ys = T.map((x) => x[1]).concat(rp.strike ? [rp.strike] : []);
+  let lo = Math.min(...ys), hi = Math.max(...ys); const pad = (hi - lo) * 0.1 || 10; lo -= pad; hi += pad;
+  const Y = (v) => 10 + (1 - (v - lo) / (hi - lo)) * (priceH - 20);
+  yAxis(g, lo, hi, Y, W, padL, (v) => "$" + v.toFixed(0));
+  if (rp.strike) { g.setLineDash([6, 5]); g.strokeStyle = "#ffb020"; g.beginPath(); g.moveTo(padL, Y(rp.strike)); g.lineTo(W - 10, Y(rp.strike)); g.stroke(); g.setLineDash([]); }
+  g.strokeStyle = "rgba(169,112,255,.35)"; g.lineWidth = 1.5; g.beginPath(); T.forEach((x, i) => (i ? g.lineTo(X(x[0]), Y(x[1])) : g.moveTo(X(x[0]), Y(x[1])))); g.stroke();
+  g.strokeStyle = "#a970ff"; g.lineWidth = 2; g.beginPath(); T.slice(0, rpIdx + 1).forEach((x, i) => (i ? g.lineTo(X(x[0]), Y(x[1])) : g.moveTo(X(x[0]), Y(x[1])))); g.stroke();
+  // probability band
+  const pTop = priceH + 8, pH = H - pTop - 18, PY = (p) => pTop + (1 - p) * pH;
+  g.fillStyle = "#9b8cb8"; g.fillText("P(UP)", 4, pTop + 10); g.fillText("50%", 4, PY(0.5) + 4);
+  g.strokeStyle = "#2a1a47"; g.strokeRect(padL, pTop, W - padL - 10, pH);
+  g.setLineDash([3, 4]); g.beginPath(); g.moveTo(padL, PY(0.5)); g.lineTo(W - 10, PY(0.5)); g.stroke(); g.setLineDash([]);
+  for (let i = 1; i <= rpIdx; i++) {
+    const a = pb(T[i - 1]), b = pb(T[i]); if (a == null || b == null) continue;
+    g.strokeStyle = b >= 0.5 ? "#39e58c" : "#ff5a6e"; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(X(T[i - 1][0]), PY(a)); g.lineTo(X(T[i][0]), PY(b)); g.stroke();
+  }
+  // whales
+  for (const wh of rp.whales) {
+    if (wh.t > k[0]) continue;
+    const x = X(wh.t), up = wh.side === "UP";
+    g.fillStyle = up ? "#39e58c" : "#ff5a6e"; g.beginPath();
+    if (up) { g.moveTo(x, H - 14); g.lineTo(x - 5, H - 4); g.lineTo(x + 5, H - 4); } else { g.moveTo(x, H - 4); g.lineTo(x - 5, H - 14); g.lineTo(x + 5, H - 14); }
+    g.fill();
+  }
+  // entry / exit flags
+  const flag = (t, label, col) => { const x = X(t); g.strokeStyle = col; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 6); g.lineTo(x, H - 18); g.stroke(); g.fillStyle = col; g.fillText(label, Math.min(x + 4, W - 60), 16); };
+  if (ic && ic.at <= k[0]) flag(ic.at, "ENTRY " + ic.call, ic.call === "UP" ? "#39e58c" : "#ff5a6e");
+  if (rp.exitAt && rp.exitAt <= k[0]) flag(rp.exitAt, "EXIT", "#ffb020");
+  // cursor
+  g.fillStyle = k[1] >= (rp.strike ?? k[1]) ? "#39e58c" : "#ff5a6e"; g.beginPath(); g.arc(X(k[0]), Y(k[1]), 4, 0, 7); g.fill();
+}
+
+let lastState = null;
+function renderTab(s) {
+  if (tab === "btc") renderBtc(s);
+  else if (tab === "whales") renderWhales(s);
+  else if (tab === "profit") renderProfit(s);
+  else if (tab === "learning") renderLearning(s);
+  else if (tab === "replay") {
+    loadRounds(); // throttled to every 15 s
+    // Follow the live round while the viewer is parked at its latest second.
+    const live = rounds.find((r) => r.live);
+    if (rp && live && rp.ticker === live.ticker && !rpTimer && rpIdx >= rp.ticks.length - 1 && Date.now() - rpFetched > 5000) openRound(rp.ticker);
+  }
+}
+
 async function tick() {
   let s;
   try {
@@ -254,6 +758,10 @@ async function tick() {
   } catch {
     $("feed").textContent = "server offline"; $("feed").className = "pill bad"; return;
   }
+  lastState = s;
+  renderTab(s);
+  whaleAlert(s);
+  if (tab === "live") renderPaperCard(s);
   const errs = Object.values(s.errors || {});
   $("mode").textContent = s.demo ? "DEMO DATA" : "LIVE";
   $("mode").className = "pill " + (s.demo ? "demo" : "ok");
@@ -370,7 +878,7 @@ function drawChart(s) {
   g.fillStyle = s.spot >= m.strike ? "#39e58c" : "#ff5a6e"; g.beginPath(); g.arc(nx, Y(s.spot), 4, 0, 7); g.fill();
 }
 
-tick(); setInterval(tick, 1000);
+showTab(); tick(); setInterval(tick, 1000);
 addEventListener("resize", () => tick());
 </script>
 </body>

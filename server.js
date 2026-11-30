@@ -1,6 +1,7 @@
-// BTC 15-minute market dashboard — read-only.
-// Pulls BTC spot from Coinbase and the live Kalshi KXBTC15M market, computes a
-// simple probability model, and serves a dashboard at http://localhost:3000.
+// BTC 15-minute market bot — read-only, paper trading only.
+// Pulls BTC data from Coinbase and the live Kalshi KXBTC15M market, makes a call
+// each round, paper-trades it, tracks whales, records every round for replay,
+// and tunes its own settings after each settled round.
 //
 // Usage:  node server.js          (live data)
 //         DEMO=1 node server.js   (simulated data, no network needed)
@@ -10,57 +11,276 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
-const PORT = Number(process.env.PORT) || 3000;
+const env = (k, d) => (process.env[k] != null && process.env[k] !== "" ? Number(process.env[k]) : d);
+const PORT = env("PORT", 3000);
 const DEMO = process.env.DEMO === "1";
 const SERIES = process.env.SERIES || "KXBTC15M";
-const MODEL_WEIGHT = Number(process.env.MODEL_WEIGHT ?? 0.5); // 0 = market only, 1 = model only
-const EXIT_CONFIRM_MS = Number(process.env.EXIT_CONFIRM_SECS ?? 10) * 1000; // opposite read must hold this long
+const STAKE = env("STAKE", 10); // paper dollars per round
+const WHALE_KALSHI_USD = env("WHALE_KALSHI_USD", 250);
+const WHALE_BTC = env("WHALE_BTC", 1);
+const LEARN = process.env.LEARN !== "0";
+const MIN_ROUNDS_TO_LEARN = env("MIN_ROUNDS_TO_LEARN", 8);
+const LEARN_WINDOW = 50; // most recent full rounds used for learning
+const KEEP_ROUNDS = 96; // 24 hours of 15-minute rounds
+const ROUND_MS = env("ROUND_SECS", 900) * 1000; // demo only
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data", "state.json");
 const KALSHI = "https://api.elections.kalshi.com/trade-api/v2";
 const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD";
+
+// Settings the learner may move, one grid step per settled round.
+const GRID = {
+  weight: [0, 0.25, 0.5, 0.75, 1], // trust in own model vs Kalshi price
+  entry: [0.55, 0.6, 0.65, 0.7, 0.75], // confidence needed to make a call
+  exitSecs: [5, 10, 20, 40, 0], // how long a flip must last before EXIT (0 = never exit)
+};
+const DEFAULT_PARAMS = { weight: env("MODEL_WEIGHT", 0.5), entry: 0.6, exitSecs: env("EXIT_CONFIRM_SECS", 10) };
 
 // ---------------------------------------------------------------- state
 const state = {
   spot: null,
-  spotHistory: [], // [{t, p}] last ~20 min, one point per poll
-  sigma1m: null, // stdev of 1-minute log returns
-  market: null, // normalized Kalshi market
+  spotHistory: [], // [{t, p}] last ~20 min
+  sigma1m: null,
+  candles: [], // last 60 one-minute candles {t,o,h,l,c,v}, oldest first
+  stats: null, // 24h stats {open, high, low, last, volume}
+  market: null,
   book: { yes: [], no: [] },
-  windows: {}, // ticker -> { initialCall, lockedAt, lockedMinute, events: [] }
-  outcomes: [], // official results, newest first: { ticker, result: "UP"|"DOWN", closeTime }
+  rounds: {}, // ticker -> round record (see newRound)
+  outcomes: [], // official results, newest first
   scored: [], // our calls vs official results, newest first
+  ledger: [], // paper trades, newest first
+  whales: [], // newest first
+  cbFlow: [], // recent Coinbase trades {t, buy, usd} for pressure
+  seen: new Set(),
+  params: { ...DEFAULT_PARAMS },
+  learn: { history: [], leaderboard: [], status: "", calib: null },
   startedAt: Date.now(),
-  lastLiveCall: {},
   errors: {},
   latency: {},
+  view: null,
 };
 
 // ---------------------------------------------------------------- math
 function normCdf(x) {
-  // Abramowitz–Stegun 7.1.26
   const t = 1 / (1 + 0.3275911 * Math.abs(x) / Math.SQRT2);
   const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(x * x) / 2);
   return x >= 0 ? (1 + y) / 2 : (1 - y) / 2;
 }
-
 function stdev(a) {
   if (a.length < 2) return null;
   const m = a.reduce((s, v) => s + v, 0) / a.length;
   return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1));
 }
-
-// Probability BTC finishes above `strike` in `secs` seconds, driftless log-normal.
 function probAbove(spot, strike, secs, sigma1m) {
   if (!spot || !strike || !sigma1m) return null;
   if (secs <= 0) return spot > strike ? 1 : 0;
-  const sd = sigma1m * Math.sqrt(secs / 60);
-  return normCdf(Math.log(spot / strike) / sd);
+  return normCdf(Math.log(spot / strike) / (sigma1m * Math.sqrt(secs / 60)));
 }
-
-// Chance the price touches the strike at some point before close (reflection principle).
 function touchProb(spot, strike, secs, sigma1m) {
   if (!spot || !strike || !sigma1m || secs <= 0) return null;
   const sd = sigma1m * Math.sqrt(secs / 60);
   return Math.min(1, 2 * (1 - normCdf(Math.abs(Math.log(spot / strike)) / sd)));
+}
+const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
+const r4 = (v) => (v == null ? null : Math.round(v * 10000) / 10000);
+const blend = (pm, pk, w) => (pm != null && pk != null ? w * pm + (1 - w) * pk : pm ?? pk);
+const validPrice = (c) => c != null && c >= 1 && c <= 99;
+
+// ---------------------------------------------------------------- trading rules
+// Shared by the live bot and the replay learner, so both follow identical rules.
+function callFor(p, entry) {
+  if (p == null) return "UNDETERMINED";
+  if (p >= entry) return "UP";
+  if (p <= 1 - entry) return "DOWN";
+  return "UNDETERMINED";
+}
+
+// Advance one tick. st: {side, at, entryPrice, oppSince, exitAt, exitPrice}
+// prices: {ya, yb, na, nb} in cents.
+function advance(st, p, t, prm, prices) {
+  const call = callFor(p, prm.entry);
+  if (!st.side) {
+    if (call !== "UNDETERMINED") {
+      st.side = call; st.at = t;
+      const ask = call === "UP" ? prices.ya : prices.na;
+      st.entryPrice = validPrice(ask) ? ask : null;
+    }
+  } else if (!st.exitAt) {
+    const opposite = call !== "UNDETERMINED" && call !== st.side;
+    if (opposite) st.oppSince ??= t; else st.oppSince = null;
+    if (prm.exitSecs > 0 && st.oppSince != null && t - st.oppSince >= prm.exitSecs * 1000) {
+      st.exitAt = t;
+      const bid = st.side === "UP" ? prices.yb : prices.nb;
+      st.exitPrice = validPrice(bid) ? bid : null;
+    }
+  }
+  return call;
+}
+
+// Kalshi taker fee: ceil(0.07 * contracts * P * (1-P)) to the cent.
+const fee = (contracts, cents) => Math.ceil(0.07 * contracts * (cents / 100) * (1 - cents / 100) * 100) / 100;
+
+function tradeResult(st, result) {
+  if (!st.side || !st.entryPrice) return null;
+  const contracts = Math.floor((STAKE * 100) / st.entryPrice);
+  if (!contracts) return null;
+  let pnl = -(contracts * st.entryPrice) / 100 - fee(contracts, st.entryPrice);
+  const sold = st.exitAt && st.exitPrice;
+  if (sold) pnl += (contracts * st.exitPrice) / 100 - fee(contracts, st.exitPrice);
+  else if (st.side === result) pnl += contracts;
+  return { side: st.side, contracts, entryPrice: st.entryPrice, exitPrice: sold ? st.exitPrice : null, pnl: r2(pnl), win: pnl > 0 };
+}
+
+// Replay a recorded round with a given set of params.
+// tick layout: [t, spot, pModel, pMarket, yesAsk, yesBid, noAsk, noBid]
+function simulate(round, prm) {
+  const st = {};
+  for (const k of round.ticks) {
+    advance(st, blend(k[2], k[3], prm.weight), k[0], prm, { ya: k[4], yb: k[5], na: k[6], nb: k[7] });
+  }
+  return { st, trade: round.result ? tradeResult(st, round.result) : null };
+}
+
+// ---------------------------------------------------------------- rounds
+function newRound(m) {
+  return {
+    ticker: m.ticker, strike: m.strike, openTime: m.openTime, closeTime: m.closeTime,
+    params: { ...state.params }, // settings frozen for this round
+    ticks: [], events: [], whales: [], flow: { up: 0, down: 0 },
+    st: {}, initialCall: null, lastStatus: null, lastCall: null,
+    result: null, trade: null,
+  };
+}
+const isComplete = (r) => r.ticks.length >= 0.85 * ((r.closeTime - r.openTime) / 1000);
+
+function pruneRounds() {
+  const list = Object.values(state.rounds).sort((a, b) => a.closeTime - b.closeTime);
+  for (const r of list.slice(0, Math.max(0, list.length - KEEP_ROUNDS))) delete state.rounds[r.ticker];
+}
+
+// Store an official result, settle the paper trade, then learn.
+function recordResult(ticker, result, closeTime) {
+  if (result !== "yes" && result !== "no") return;
+  if (state.outcomes.some((o) => o.ticker === ticker)) return;
+  const dir = result === "yes" ? "UP" : "DOWN";
+  state.outcomes.unshift({ ticker, result: dir, closeTime });
+  state.outcomes.sort((a, b) => b.closeTime - a.closeTime).splice(24);
+
+  const r = state.rounds[ticker];
+  if (!r) return;
+  r.result = dir;
+  if (r.initialCall) {
+    state.scored.unshift({
+      ticker, closeTime, call: r.initialCall.call, result: dir, win: r.initialCall.call === dir,
+      exited: Boolean(r.st.exitAt), exitSaved: Boolean(r.st.exitAt) && r.initialCall.call !== dir, prob: r.initialCall.prob,
+    });
+    state.scored.splice(200);
+  }
+  r.trade = tradeResult(r.st, dir);
+  if (r.trade) {
+    state.ledger.unshift({ ticker, closeTime, result: dir, ...r.trade, params: r.params });
+    state.ledger.splice(500);
+  }
+  learn(ticker);
+  save();
+}
+
+// ---------------------------------------------------------------- learner
+function evaluate(rounds, prm) {
+  let pnl = 0, trades = 0, wins = 0;
+  for (const r of rounds) {
+    const { trade } = simulate(r, prm);
+    if (trade) { pnl += trade.pnl; trades++; if (trade.win) wins++; }
+  }
+  return { pnl: r2(pnl), trades, wins };
+}
+
+function calibration(rounds) {
+  // Brier score (lower = better) of model vs Kalshi price, sampled at minutes 3, 7 and 11.
+  let bm = 0, bk = 0, n = 0;
+  for (const r of rounds) {
+    const y = r.result === "UP" ? 1 : 0;
+    for (const min of [3, 7, 11]) {
+      const t = r.openTime + min * 60000;
+      const k = r.ticks.find((x) => x[0] >= t);
+      if (!k || k[2] == null || k[3] == null) continue;
+      bm += (k[2] - y) ** 2; bk += (k[3] - y) ** 2; n++;
+    }
+  }
+  return n ? { model: r4(bm / n), market: r4(bk / n), samples: n } : null;
+}
+
+function learn(ticker) {
+  const done = Object.values(state.rounds).filter((r) => r.result && isComplete(r))
+    .sort((a, b) => a.closeTime - b.closeTime).slice(-LEARN_WINDOW);
+  state.learn.calib = calibration(done);
+  state.learn.rounds = done.length;
+  if (!LEARN) { state.learn.status = "Learning is turned off (LEARN=0)."; return; }
+  if (done.length < MIN_ROUNDS_TO_LEARN) {
+    state.learn.status = `Collecting data: ${done.length} of ${MIN_ROUNDS_TO_LEARN} full rounds needed before it starts adjusting.`;
+    return;
+  }
+  const results = [];
+  for (const weight of GRID.weight) for (const entry of GRID.entry) for (const exitSecs of GRID.exitSecs) {
+    results.push({ params: { weight, entry, exitSecs }, ...evaluate(done, { weight, entry, exitSecs }) });
+  }
+  results.sort((a, b) => b.pnl - a.pnl);
+  state.learn.leaderboard = results.slice(0, 5);
+  const cur = evaluate(done, state.params);
+  state.learn.current = cur;
+  const best = results[0];
+
+  // Only move if the best settings beat the current ones by a real margin,
+  // and then only one grid step per setting, so one lucky round can't swing it.
+  const margin = Math.max(1, Math.abs(cur.pnl) * 0.1);
+  if (best.pnl - cur.pnl < margin) {
+    state.learn.status = `Kept settings after replaying ${done.length} rounds: current $${cur.pnl.toFixed(2)}, best $${best.pnl.toFixed(2)} (not enough better to change).`;
+    return;
+  }
+  const next = { ...state.params };
+  for (const key of Object.keys(GRID)) {
+    const g = GRID[key], i = g.indexOf(state.params[key]), j = g.indexOf(best.params[key]);
+    if (i === -1) next[key] = best.params[key];
+    else if (j !== i) next[key] = g[i + Math.sign(j - i)];
+  }
+  const from = { ...state.params };
+  state.params = next;
+  const after = evaluate(done, next);
+  state.learn.history.unshift({
+    at: Date.now(), ticker, from, to: next, rounds: done.length,
+    before: cur.pnl, after: after.pnl, best: best.pnl,
+  });
+  state.learn.history.splice(50);
+  state.learn.status = `Adjusted after round ${ticker}: replay P&L $${cur.pnl.toFixed(2)} → $${after.pnl.toFixed(2)} over ${done.length} rounds.`;
+}
+
+// ---------------------------------------------------------------- persistence
+function save() {
+  try {
+    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+    const rounds = Object.values(state.rounds).filter((r) => r.result);
+    const data = {
+      v: 1, params: state.params, learn: { history: state.learn.history },
+      outcomes: state.outcomes, scored: state.scored, ledger: state.ledger, rounds,
+    };
+    fs.writeFileSync(DATA_FILE + ".tmp", JSON.stringify(data));
+    fs.renameSync(DATA_FILE + ".tmp", DATA_FILE);
+  } catch (e) {
+    state.errors.save = "Could not save history: " + e.message;
+  }
+}
+function load() {
+  if (DEMO) return;
+  try {
+    const d = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+    Object.assign(state.params, d.params || {});
+    state.learn.history = d.learn?.history || [];
+    state.outcomes = d.outcomes || [];
+    state.scored = d.scored || [];
+    state.ledger = d.ledger || [];
+    for (const r of d.rounds || []) state.rounds[r.ticker] = r;
+    learn(null);
+    console.log(`Loaded ${Object.keys(state.rounds).length} saved rounds from ${DATA_FILE}`);
+  } catch { /* first run */ }
 }
 
 // ---------------------------------------------------------------- data sources
@@ -71,113 +291,91 @@ async function getJSON(url, key) {
   if (!r.ok) throw new Error(`${key} HTTP ${r.status}`);
   return r.json();
 }
-
 const cents = (v, dollars) => (v != null ? Number(v) : dollars != null ? Math.round(Number(dollars) * 100) : null);
 
 function normalizeMarket(m) {
   return {
-    ticker: m.ticker,
-    title: m.title,
-    subtitle: m.yes_sub_title || m.subtitle || "",
-    strike: Number(m.floor_strike ?? m.cap_strike ?? NaN) || null,
-    strikeType: m.strike_type,
-    openTime: Date.parse(m.open_time),
-    closeTime: Date.parse(m.close_time),
-    yesBid: cents(m.yes_bid, m.yes_bid_dollars),
-    yesAsk: cents(m.yes_ask, m.yes_ask_dollars),
-    noBid: cents(m.no_bid, m.no_bid_dollars),
-    noAsk: cents(m.no_ask, m.no_ask_dollars),
-    last: cents(m.last_price, m.last_price_dollars),
-    volume: m.volume ?? null,
-    openInterest: m.open_interest ?? null,
+    ticker: m.ticker, title: m.title, subtitle: m.yes_sub_title || m.subtitle || "",
+    strike: Number(m.floor_strike ?? m.cap_strike ?? NaN) || null, strikeType: m.strike_type,
+    openTime: Date.parse(m.open_time), closeTime: Date.parse(m.close_time),
+    yesBid: cents(m.yes_bid, m.yes_bid_dollars), yesAsk: cents(m.yes_ask, m.yes_ask_dollars),
+    noBid: cents(m.no_bid, m.no_bid_dollars), noAsk: cents(m.no_ask, m.no_ask_dollars),
+    last: cents(m.last_price, m.last_price_dollars), volume: m.volume ?? null, openInterest: m.open_interest ?? null,
   };
 }
-
 function normalizeBook(ob) {
   const side = (arr, dollars) => {
     if (arr) return arr.map(([p, q]) => [Number(p), Number(q)]);
     if (dollars) return dollars.map(([p, q]) => [Math.round(Number(p) * 100), Number(q)]);
     return [];
   };
-  // Kalshi returns bids ascending by price; show best (highest) first.
-  return {
-    yes: side(ob?.yes, ob?.yes_dollars).sort((a, b) => b[0] - a[0]),
-    no: side(ob?.no, ob?.no_dollars).sort((a, b) => b[0] - a[0]),
-  };
+  return { yes: side(ob?.yes, ob?.yes_dollars).sort((a, b) => b[0] - a[0]), no: side(ob?.no, ob?.no_dollars).sort((a, b) => b[0] - a[0]) };
 }
 
-async function pollSpot() {
-  try {
-    const t = await getJSON(`${COINBASE}/ticker`, "coinbase");
-    pushSpot(Number(t.price));
-    delete state.errors.spot;
-  } catch (e) {
-    state.errors.spot = e.message;
-  }
+async function poll(key, fn) {
+  try { await fn(); delete state.errors[key]; } catch (e) { state.errors[key] = e.message; }
 }
+const pollSpot = () => poll("spot", async () => pushSpot(Number((await getJSON(`${COINBASE}/ticker`, "coinbase")).price)));
+const pollStats = () => poll("stats", async () => {
+  const s = await getJSON(`${COINBASE}/stats`, "stats");
+  state.stats = { open: +s.open, high: +s.high, low: +s.low, last: +s.last, volume: +s.volume };
+});
+const pollCandles = () => poll("candles", async () => {
+  const c = await getJSON(`${COINBASE}/candles?granularity=60`, "candles"); // [time, low, high, open, close, volume], newest first
+  state.candles = c.slice(0, 60).reverse().map((x) => ({ t: x[0] * 1000, l: x[1], h: x[2], o: x[3], c: x[4], v: x[5] }));
+  const closes = c.slice(0, 61).map((x) => x[4]).reverse();
+  state.sigma1m = stdev(closes.slice(1).map((p, i) => Math.log(p / closes[i])));
+});
+const pollKalshi = () => poll("kalshi", async () => {
+  const j = await getJSON(`${KALSHI}/markets?series_ticker=${SERIES}&status=open&limit=20`, "kalshi");
+  const now = Date.now();
+  const live = (j.markets || []).map(normalizeMarket)
+    .filter((m) => m.closeTime > now && m.openTime <= now).sort((a, b) => a.closeTime - b.closeTime)[0];
+  state.market = live || null;
+  if (live) state.book = normalizeBook((await getJSON(`${KALSHI}/markets/${live.ticker}/orderbook?depth=6`, "orderbook")).orderbook);
+});
+const pollSettled = () => poll("settled", async () => {
+  const j = await getJSON(`${KALSHI}/markets?series_ticker=${SERIES}&status=settled&limit=24`, "settled");
+  for (const m of j.markets || []) recordResult(m.ticker, m.result, Date.parse(m.close_time));
+});
 
-async function pollVol() {
-  try {
-    // [time, low, high, open, close, volume], newest first
-    const c = await getJSON(`${COINBASE}/candles?granularity=60`, "candles");
-    const closes = c.slice(0, 61).map((x) => x[4]).reverse();
-    const rets = closes.slice(1).map((p, i) => Math.log(p / closes[i]));
-    state.sigma1m = stdev(rets);
-    delete state.errors.vol;
-  } catch (e) {
-    state.errors.vol = e.message;
-  }
+function markSeen(id) {
+  if (state.seen.has(id)) return false;
+  state.seen.add(id);
+  if (state.seen.size > 6000) state.seen = new Set([...state.seen].slice(-3000));
+  return true;
 }
-
-// Store an official result and, if we made a call that window, score it.
-function recordResult(ticker, result, closeTime) {
-  if (result !== "yes" && result !== "no") return;
-  if (state.outcomes.some((o) => o.ticker === ticker)) return;
-  const dir = result === "yes" ? "UP" : "DOWN";
-  state.outcomes.unshift({ ticker, result: dir, closeTime });
-  state.outcomes.sort((a, b) => b.closeTime - a.closeTime).splice(24);
-  const w = state.windows[ticker];
-  if (w?.initialCall) {
-    state.scored.unshift({
-      ticker, closeTime, call: w.initialCall.call, result: dir,
-      win: w.initialCall.call === dir,
-      exited: Boolean(w.exited),
-      // If we flagged EXIT, did that save us? (call lost but we got out)
-      exitSaved: Boolean(w.exited) && w.initialCall.call !== dir,
-      prob: w.initialCall.prob,
-    });
-    state.scored.splice(100);
-  }
+function addWhale(w) {
+  state.whales.unshift(w);
+  state.whales.splice(80);
+  const r = state.market && state.rounds[state.market.ticker];
+  if (r && w.t >= r.openTime) { r.whales.push(w); r.whales.splice(0, Math.max(0, r.whales.length - 60)); }
 }
-
-async function pollSettled() {
-  try {
-    const j = await getJSON(`${KALSHI}/markets?series_ticker=${SERIES}&status=settled&limit=24`, "settled");
-    for (const m of j.markets || []) recordResult(m.ticker, m.result, Date.parse(m.close_time));
-    delete state.errors.settled;
-  } catch (e) {
-    state.errors.settled = e.message;
-  }
+function kalshiTrade(tr) {
+  const count = Number(tr.count ?? tr.count_fp ?? 0);
+  const yes = tr.taker_side === "yes";
+  const price = yes ? cents(tr.yes_price, tr.yes_price_dollars) : cents(tr.no_price, tr.no_price_dollars);
+  const usd = (count * price) / 100;
+  const r = state.rounds[tr.ticker];
+  if (r) r.flow[yes ? "up" : "down"] += usd;
+  if (usd >= WHALE_KALSHI_USD) addWhale({ src: "kalshi", t: Date.parse(tr.created_time) || Date.now(), side: yes ? "UP" : "DOWN", usd: r2(usd), count, price, ticker: tr.ticker });
 }
-
-async function pollKalshi() {
-  try {
-    const j = await getJSON(`${KALSHI}/markets?series_ticker=${SERIES}&status=open&limit=20`, "kalshi");
-    const now = Date.now();
-    const live = (j.markets || [])
-      .map(normalizeMarket)
-      .filter((m) => m.closeTime > now && m.openTime <= now)
-      .sort((a, b) => a.closeTime - b.closeTime)[0];
-    state.market = live || null;
-    if (live) {
-      const ob = await getJSON(`${KALSHI}/markets/${live.ticker}/orderbook?depth=6`, "orderbook");
-      state.book = normalizeBook(ob.orderbook);
-    }
-    delete state.errors.kalshi;
-  } catch (e) {
-    state.errors.kalshi = e.message;
-  }
+function coinbaseTrade(tr) {
+  // Coinbase reports the maker's side, so the aggressor (taker) is the opposite.
+  const buy = tr.side === "sell";
+  const size = Number(tr.size), price = Number(tr.price), t = Date.parse(tr.time) || Date.now();
+  state.cbFlow.push({ t, buy, usd: size * price });
+  if (size >= WHALE_BTC) addWhale({ src: "btc", t, side: buy ? "UP" : "DOWN", usd: r2(size * price), size, price });
 }
+const pollKalshiTrades = () => poll("trades", async () => {
+  if (!state.market) return;
+  const j = await getJSON(`${KALSHI}/markets/trades?ticker=${state.market.ticker}&limit=100`, "trades");
+  for (const tr of (j.trades || []).reverse()) if (markSeen("k" + tr.trade_id)) kalshiTrade(tr);
+});
+const pollCoinbaseTrades = () => poll("cbtrades", async () => {
+  const j = await getJSON(`${COINBASE}/trades?limit=100`, "cbtrades");
+  for (const tr of j.reverse()) if (markSeen("c" + tr.trade_id)) coinbaseTrade(tr);
+});
 
 function pushSpot(p) {
   state.spot = p;
@@ -187,166 +385,191 @@ function pushSpot(p) {
 }
 
 // ---------------------------------------------------------------- demo mode
-const demo = { price: 58200, strike: null, window: null, ticks: [] };
+const demo = { price: 58200, strike: null, window: null, open24: 57400 };
 function demoTick() {
   const now = Date.now();
-  const win = Math.floor(now / 900000) * 900000;
-  // random walk with ~$40 per-minute volatility
+  const win = Math.floor(now / ROUND_MS) * ROUND_MS;
   demo.price *= Math.exp((Math.random() - 0.5) * 2 * 0.00012);
-  demo.ticks.push(demo.price);
-  if (demo.ticks.length > 120) demo.ticks.shift();
   if (demo.window !== win) {
     if (demo.window && state.market) recordResult(state.market.ticker, demo.price > demo.strike ? "yes" : "no", state.market.closeTime);
     demo.window = win;
     demo.strike = Math.round(demo.price * 100) / 100;
   }
   pushSpot(demo.price);
-  state.sigma1m = 0.00069;
-  const secs = (win + 900000 - now) / 1000;
+  state.sigma1m = 0.00069 * Math.sqrt(900000 / ROUND_MS); // keeps demo odds lively for short test rounds
+  // 1-minute candles built from the simulated price
+  const mt = Math.floor(now / 60000) * 60000, last = state.candles.at(-1);
+  if (!last || last.t !== mt) { state.candles.push({ t: mt, o: demo.price, h: demo.price, l: demo.price, c: demo.price, v: 0 }); state.candles.splice(0, Math.max(0, state.candles.length - 60)); }
+  const cd = state.candles.at(-1); cd.h = Math.max(cd.h, demo.price); cd.l = Math.min(cd.l, demo.price); cd.c = demo.price; cd.v += Math.random() * 3;
+  state.stats = { open: demo.open24, high: Math.max(58600, demo.price), low: Math.min(57100, demo.price), last: demo.price, volume: 9123.4 };
+
+  const secs = (win + ROUND_MS - now) / 1000;
   const fair = probAbove(demo.price, demo.strike, secs, state.sigma1m);
-  const noisy = Math.min(0.99, Math.max(0.01, fair + (Math.random() - 0.5) * 0.06));
-  const mid = Math.round(noisy * 100);
-  const d = new Date(win + 900000);
+  const mid = Math.round(Math.min(0.97, Math.max(0.03, fair + (Math.random() - 0.5) * 0.06)) * 100);
+  const d = new Date(win + ROUND_MS);
   state.market = {
-    ticker: `${SERIES}-DEMO-${String(d.getUTCHours()).padStart(2, "0")}${String(d.getUTCMinutes()).padStart(2, "0")}`,
-    title: "BTC price up in next 15 mins? (DEMO)",
-    subtitle: "",
-    strike: demo.strike,
-    strikeType: "greater",
-    openTime: win,
-    closeTime: win + 900000,
-    yesBid: Math.max(1, mid - 1), yesAsk: Math.min(99, mid + 1),
-    noBid: Math.max(1, 99 - mid), noAsk: Math.min(99, 101 - mid),
+    ticker: `${SERIES}-DEMO-${String(d.getUTCHours()).padStart(2, "0")}${String(d.getUTCMinutes()).padStart(2, "0")}${ROUND_MS < 900000 ? String(d.getUTCSeconds()).padStart(2, "0") : ""}`,
+    title: "BTC price up in next 15 mins? (DEMO)", subtitle: "", strike: demo.strike, strikeType: "greater",
+    openTime: win, closeTime: win + ROUND_MS,
+    yesBid: mid - 1, yesAsk: mid + 1, noBid: 99 - mid, noAsk: 101 - mid,
     last: mid, volume: 800000 + Math.floor(Math.random() * 400000), openInterest: 500000,
   };
   state.book = {
     yes: Array.from({ length: 6 }, (_, i) => [Math.max(1, mid - 1 - i), Math.floor(Math.random() * 12000)]),
     no: Array.from({ length: 6 }, (_, i) => [Math.max(1, 99 - mid - i), Math.floor(Math.random() * 7000)]),
   };
+  // fake trade flow and occasional whales
+  const buy = Math.random() < 0.5;
+  state.cbFlow.push({ t: now, buy, usd: Math.random() * 40000 });
+  const r = state.rounds[state.market.ticker];
+  if (r) r.flow[Math.random() < mid / 100 ? "up" : "down"] += Math.random() * 120;
+  if (Math.random() < 0.04) {
+    const yes = Math.random() < mid / 100, price = yes ? mid + 1 : 101 - mid, count = 300 + Math.floor(Math.random() * 3000);
+    if (r) r.flow[yes ? "up" : "down"] += (count * price) / 100;
+    addWhale({ src: "kalshi", t: now, side: yes ? "UP" : "DOWN", usd: r2((count * price) / 100), count, price, ticker: state.market.ticker });
+  }
+  if (Math.random() < 0.03) {
+    const size = r2(1 + Math.random() * 8);
+    addWhale({ src: "btc", t: now, side: buy ? "UP" : "DOWN", usd: r2(size * demo.price), size, price: demo.price });
+  }
   state.latency = { kalshi: 0, coinbase: 0 };
 }
 
-// ---------------------------------------------------------------- signal logic
-function callFor(p) {
-  if (p == null) return "UNDETERMINED";
-  if (p >= 0.6) return "UP";
-  if (p <= 0.4) return "DOWN";
-  return "UNDETERMINED";
-}
-
-function snapshot() {
-  const m = state.market;
+// ---------------------------------------------------------------- the bot, once per second
+function step() {
   const now = Date.now();
-  const out = {
-    demo: DEMO, now, series: SERIES, spot: state.spot, sigma1m: state.sigma1m,
-    sigma1mUsd: state.spot && state.sigma1m ? state.spot * state.sigma1m : null,
-    spotHistory: state.spotHistory, market: m, book: state.book,
-    errors: state.errors, latency: state.latency, modelWeight: MODEL_WEIGHT,
-  };
-  if (!m) return out;
+  state.cbFlow = state.cbFlow.filter((x) => x.t > now - 5 * 60000);
+  const m = state.market;
+  if (!m || state.spot == null) { state.view = baseView(now); return; }
 
+  const r = (state.rounds[m.ticker] ||= newRound(m));
+  if (r.strike == null) r.strike = m.strike;
+  const prm = r.params;
   const secs = Math.max(0, (m.closeTime - now) / 1000);
   const pModel = probAbove(state.spot, m.strike, secs, state.sigma1m);
-  const pMarket = m.yesBid != null && m.yesAsk != null && m.yesAsk > 0
-    ? (m.yesBid + m.yesAsk) / 200
-    : m.last != null ? m.last / 100 : null;
-  const pBlend = pModel != null && pMarket != null
-    ? MODEL_WEIGHT * pModel + (1 - MODEL_WEIGHT) * pMarket
-    : pModel ?? pMarket;
+  const pMarket = validPrice(m.yesBid) && validPrice(m.yesAsk) ? (m.yesBid + m.yesAsk) / 200 : m.last != null ? m.last / 100 : null;
+  const pBlend = blend(pModel, pMarket, prm.weight);
 
-  const call = callFor(pBlend);
-  // Confidence in whichever side is favored (always >= 50%).
-  const confidence = pBlend == null ? null : Math.max(pBlend, 1 - pBlend);
-  // Flip risk: how close to a coin flip we are (100% = pure coin flip).
-  const flipRisk = pBlend == null ? null : 1 - Math.abs(2 * pBlend - 1);
-
-  // Per-window tracking: lock the first call, log every change.
-  const w = (state.windows[m.ticker] ||= { initialCall: null, events: [] });
+  if (secs > 0) r.ticks.push([now, r2(state.spot), r4(pModel), r4(pMarket), m.yesAsk, m.yesBid, m.noAsk, m.noBid]);
+  const hadSide = r.st.side;
+  const call = secs > 0 ? advance(r.st, pBlend, now, prm, { ya: m.yesAsk, yb: m.yesBid, na: m.noAsk, nb: m.noBid }) : callFor(pBlend, prm.entry);
   const minute = (now - m.openTime) / 60000;
-  if (!w.initialCall && call !== "UNDETERMINED") {
-    w.initialCall = { call, at: now, minute, prob: confidence, strike: m.strike, lateJoin: minute > 1 };
+  if (!hadSide && r.st.side) {
+    r.initialCall = { call: r.st.side, at: now, minute, prob: Math.max(pBlend, 1 - pBlend), strike: m.strike, lateJoin: minute > 1, entryPrice: r.st.entryPrice };
   }
-  // Action oracle: WAIT until a call locks, then HOLD it, EXIT only if the
-  // live read sits on the opposite side for EXIT_CONFIRM_MS (avoids whipsaw).
-  let action = { verb: "WAIT", side: null, status: null, sideProb: null, text: "No clear read yet this window. Waiting for the blend to reach 60% either way." };
-  if (w.initialCall && pBlend != null) {
-    const side = w.initialCall.call;
-    const sideProb = side === "UP" ? pBlend : 1 - pBlend;
-    const opposite = call !== "UNDETERMINED" && call !== side;
-    if (opposite) w.oppositeSince ||= now; else w.oppositeSince = null;
-    if (w.exited || (w.oppositeSince && now - w.oppositeSince >= EXIT_CONFIRM_MS)) w.exited ||= now;
 
-    const status = sideProb >= 0.6 ? "ON TRACK" : sideProb >= 0.5 ? "CONTESTED" : sideProb >= 0.4 ? "UNDER PRESSURE" : "FLIPPED";
+  let action = { verb: "WAIT", side: null, status: null, sideProb: null, text: `No clear read yet this window. Waiting for the blend to reach ${(prm.entry * 100).toFixed(0)}% either way.` };
+  if (r.st.side && pBlend != null) {
+    const side = r.st.side, sideProb = side === "UP" ? pBlend : 1 - pBlend;
+    const status = sideProb >= prm.entry ? "ON TRACK" : sideProb >= 0.5 ? "CONTESTED" : sideProb >= 1 - prm.entry ? "UNDER PRESSURE" : "FLIPPED";
     const lean = call === "UNDETERMINED" ? "leaning undetermined" : `live read ${call}`;
-    if (w.exited) {
-      action = { verb: "EXIT", side, status: "FLIPPED", sideProb, text: `${side} call flipped (live read ${call}, ${side}-side prob ${(sideProb * 100).toFixed(0)}%). Exit signal since ${new Date(w.exited).toLocaleTimeString()}.` };
+    if (r.st.exitAt) {
+      action = { verb: "EXIT", side, status: "FLIPPED", sideProb, text: `${side} call flipped. Exit signal since ${new Date(r.st.exitAt).toLocaleTimeString()}${r.st.exitPrice ? ` (paper sold at ${r.st.exitPrice}¢)` : ""}.` };
     } else if (status === "ON TRACK") {
       action = { verb: "HOLD", side, status, sideProb, text: `${side} call on track (${(sideProb * 100).toFixed(0)}% on the ${side} side). Hold.` };
     } else {
       action = { verb: "HOLD", side, status, sideProb, text: `${side} call is ${status === "CONTESTED" ? "contested" : "under pressure"} (now ${lean}). Hold for now. EXIT shows here if it truly flips.` };
     }
-
-    if (w.lastStatus !== action.status && state.spot && m.strike) {
+    if (r.lastStatus !== action.status && m.strike) {
       const diff = state.spot - m.strike;
       const left = `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`;
-      w.events.unshift({
+      r.events.unshift({
         at: now, status: action.status, call,
         text: `${action.verb === "EXIT" ? "EXIT" : action.status} — ${side} call: spot $${state.spot.toFixed(2)} is $${Math.abs(diff).toFixed(2)} ${diff >= 0 ? "above" : "below"} target, ${left} left, call-side prob ${(sideProb * 100).toFixed(0)}%${call !== side ? ` · live read ${call === "UNDETERMINED" ? "undetermined" : `flipped to ${call}`}` : ""}`,
       });
-      w.events = w.events.slice(0, 30);
-      w.lastStatus = action.status;
+      r.events.splice(30);
+      r.lastStatus = action.status;
     }
   }
-  state.lastLiveCall[m.ticker] = call;
+  pruneRounds();
 
-  // Clean up old windows
-  // (keep enough past windows that late settlements can still be scored)
-  const keys = Object.keys(state.windows);
-  if (keys.length > 12) for (const k of keys.slice(0, keys.length - 12)) delete state.windows[k];
-
-  const wins = state.scored.filter((x) => x.win).length;
-  out.record = {
-    wins, losses: state.scored.length - wins,
-    hitRate: state.scored.length ? wins / state.scored.length : null,
-    exitSaves: state.scored.filter((x) => x.exitSaved).length,
-    recent: state.scored.slice(0, 12),
-    since: state.startedAt,
-  };
-  out.outcomes = state.outcomes.slice(0, 24);
-
-  Object.assign(out, {
-    secsLeft: secs, minute, pModel, pMarket, pBlend, call, confidence, flipRisk, action,
+  state.view = Object.assign(baseView(now), {
+    secsLeft: secs, minute, pModel, pMarket, pBlend, call, action,
+    confidence: pBlend == null ? null : Math.max(pBlend, 1 - pBlend),
+    flipRisk: pBlend == null ? null : 1 - Math.abs(2 * pBlend - 1),
     edge: pModel != null && pMarket != null ? pModel - pMarket : null,
     touch: touchProb(state.spot, m.strike, secs, state.sigma1m),
-    window: w,
+    window: { initialCall: r.initialCall, events: r.events, flow: r.flow, openTrade: r.st.side ? { side: r.st.side, entryPrice: r.st.entryPrice, exitPrice: r.st.exitPrice, exited: Boolean(r.st.exitAt) } : null },
+    roundParams: prm,
   });
-  return out;
+}
+
+function baseView(now) {
+  const wins = state.scored.filter((x) => x.win).length;
+  const buyUsd = state.cbFlow.filter((x) => x.buy).reduce((s, x) => s + x.usd, 0);
+  const sellUsd = state.cbFlow.filter((x) => !x.buy).reduce((s, x) => s + x.usd, 0);
+  const c = state.candles, hourAgo = c.length ? c[0].o : null;
+  // How often Kalshi whale/flow money pointed at the eventual winner
+  const flowRounds = Object.values(state.rounds).filter((r) => r.result && r.flow.up + r.flow.down > 0);
+  const flowRight = flowRounds.filter((r) => (r.flow.up >= r.flow.down ? "UP" : "DOWN") === r.result).length;
+  let cum = 0;
+  const equity = state.ledger.slice().reverse().map((x) => [x.closeTime, r2((cum += x.pnl))]);
+  const pWins = state.ledger.filter((x) => x.win).length;
+  return {
+    demo: DEMO, now, series: SERIES, spot: state.spot, sigma1m: state.sigma1m,
+    sigma1mUsd: state.spot && state.sigma1m ? state.spot * state.sigma1m : null,
+    spotHistory: state.spotHistory, market: state.market, book: state.book,
+    errors: state.errors, latency: state.latency,
+    params: state.params, grid: GRID,
+    record: { wins, losses: state.scored.length - wins, hitRate: state.scored.length ? wins / state.scored.length : null, exitSaves: state.scored.filter((x) => x.exitSaved).length, recent: state.scored.slice(0, 12), since: state.startedAt },
+    outcomes: state.outcomes.slice(0, 24),
+    btc: { stats: state.stats, candles: c, change1h: hourAgo && state.spot ? state.spot / hourAgo - 1 : null, pressure: { buyUsd, sellUsd } },
+    whales: state.whales.slice(0, 40), whaleCfg: { kalshiUsd: WHALE_KALSHI_USD, btc: WHALE_BTC }, flowRecord: { right: flowRight, total: flowRounds.length },
+    paper: { stake: STAKE, total: r2(cum), trades: state.ledger.length, wins: pWins, equity, ledger: state.ledger.slice(0, 25), best: state.ledger.reduce((m, x) => Math.max(m, x.pnl), 0), worst: state.ledger.reduce((m, x) => Math.min(m, x.pnl), 0) },
+    learn: { ...state.learn, enabled: LEARN, minRounds: MIN_ROUNDS_TO_LEARN },
+  };
+}
+
+// ---------------------------------------------------------------- replay API
+function roundList() {
+  return Object.values(state.rounds).sort((a, b) => b.closeTime - a.closeTime).map((r) => ({
+    ticker: r.ticker, openTime: r.openTime, closeTime: r.closeTime, result: r.result,
+    call: r.initialCall?.call ?? null, pnl: r.trade?.pnl ?? null, ticks: r.ticks.length, complete: isComplete(r),
+    live: !r.result && state.market?.ticker === r.ticker,
+  }));
+}
+function roundDetail(ticker) {
+  const r = state.rounds[ticker];
+  if (!r) return null;
+  const whatIf = r.result ? simulate(r, state.params) : null;
+  return {
+    ticker: r.ticker, strike: r.strike, openTime: r.openTime, closeTime: r.closeTime, result: r.result,
+    params: r.params, ticks: r.ticks, events: r.events, whales: r.whales, flow: r.flow,
+    initialCall: r.initialCall, exitAt: r.st.exitAt ?? null, exitPrice: r.st.exitPrice ?? null, trade: r.trade,
+    whatIf: whatIf && { params: state.params, trade: whatIf.trade, side: whatIf.st.side ?? null, at: whatIf.st.at ?? null, exitAt: whatIf.st.exitAt ?? null },
+  };
 }
 
 // ---------------------------------------------------------------- loops + server
+load();
 if (DEMO) {
-  demoTick();
-  setInterval(() => { demoTick(); snapshot(); }, 1000);
+  demoTick(); step();
+  setInterval(() => { demoTick(); step(); }, 1000);
 } else {
-  pollSpot(); pollVol(); pollKalshi(); pollSettled();
-  setInterval(snapshot, 1000); // keep making/scoring calls even with no page open
-  setInterval(pollSettled, 30000);
+  pollSpot(); pollCandles(); pollStats(); pollKalshi(); pollSettled(); pollCoinbaseTrades();
+  setInterval(step, 1000); // the bot keeps running with no page open
   setInterval(pollSpot, 1500);
   setInterval(pollKalshi, 3000);
-  setInterval(pollVol, 60000);
+  setInterval(pollKalshiTrades, 3000);
+  setInterval(pollCoinbaseTrades, 4000);
+  setInterval(pollStats, 15000);
+  setInterval(pollSettled, 30000);
+  setInterval(pollCandles, 60000);
 }
 
 const html = path.join(__dirname, "public", "index.html");
+const json = (res, data, code = 200) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(data)); };
 http.createServer((req, res) => {
-  if (req.url.startsWith("/api/state")) {
-    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    return res.end(JSON.stringify(snapshot()));
+  const url = new URL(req.url, "http://x");
+  if (url.pathname === "/api/state") return json(res, state.view || baseView(Date.now()));
+  if (url.pathname === "/api/rounds") return json(res, roundList());
+  if (url.pathname === "/api/round") {
+    const d = roundDetail(url.searchParams.get("ticker") || "");
+    return d ? json(res, d) : json(res, { error: "Round not found" }, 404);
   }
-  if (req.url === "/" || req.url === "/index.html") {
+  if (url.pathname === "/" || url.pathname === "/index.html") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     return fs.createReadStream(html).pipe(res);
   }
   res.writeHead(404); res.end("not found");
 }).listen(PORT, () => console.log(`Dashboard on http://localhost:${PORT}${DEMO ? "  (DEMO data)" : ""}`));
-
-module.exports = { probAbove, normCdf, touchProb, callFor };

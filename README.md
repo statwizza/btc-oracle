@@ -1,7 +1,12 @@
 # BTC 15-min Market Watch
 
-A read-only live dashboard for Kalshi's 15-minute Bitcoin markets (`KXBTC15M`).
-It never places trades and needs no API keys.
+A live bot for Kalshi's 15-minute Bitcoin markets (`KXBTC15M`). It makes a call each
+round, paper-trades it, tracks whales, records every round for replay, and tunes its
+own settings after each settled round. It never places real trades and needs no API keys.
+
+Tabs: **Live** (signal, HOLD/EXIT, scoreboard), **BTC** (price, candles, buy/sell pressure),
+**Whales** (big Kalshi bets and Coinbase trades), **Profit** (paper P&L, equity curve, trade log),
+**Replay** (scrub through any recorded round), **Learning** (current settings and why they changed).
 
 ## Run it
 
@@ -18,7 +23,13 @@ Settings (environment variables):
 |----------------|------------|-------------------------------------------------|
 | `PORT`         | `3000`     | Web port                                        |
 | `SERIES`       | `KXBTC15M` | Kalshi series to watch                          |
-| `MODEL_WEIGHT` | `0.5`      | Blend: 0 = Kalshi price only, 1 = model only    |
+| `MODEL_WEIGHT` | `0.5`      | Starting blend: 0 = Kalshi price only, 1 = model only |
+| `STAKE`        | `10`       | Paper dollars per round                         |
+| `WHALE_KALSHI_USD` | `250`  | Kalshi bet size that counts as a whale          |
+| `WHALE_BTC`    | `1`        | Coinbase trade size (BTC) that counts as a whale|
+| `LEARN`        | `1`        | Set to `0` to freeze the settings               |
+| `MIN_ROUNDS_TO_LEARN` | `8` | Full rounds recorded before learning starts     |
+| `DATA_FILE`    | `data/state.json` | Where rounds, trades and settings are saved |
 
 ## How the numbers are made
 
@@ -30,7 +41,20 @@ Settings (environment variables):
 - **Touch odds**: chance price crosses the target at least once before close.
 - **Initial call**: the first UP/DOWN read in each window, locked. The feed logs every change after that.
 
+## How it learns
+
+After each settled round it replays the last (up to) 50 recorded rounds with 125
+combinations of three settings: trust in its own model vs Kalshi's price, the
+confidence needed to make a call, and how long a flip must last before EXIT. If the
+best combination beats the current one by a clear margin, each setting moves one
+step toward it. Past-round results flatter whatever fits them best, so judge the
+bot by the Profit tab, which only counts trades made live.
+
 ## Caveats
+
+- On Render's free plan the disk is wiped on restart, so history, paper P&L and
+  learned settings reset when the service sleeps or redeploys. A paid instance with a
+  persistent disk (set `DATA_FILE` to a path on it) keeps them.
 
 - Kalshi settles on the CF Benchmarks BTC index (averaged over the final minute),
   not on Coinbase, so near the target the two can disagree.
