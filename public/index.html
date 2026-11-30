@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BTC 15m Dashboard</title>
+<title>BTC 15m Market Watch</title>
 <style>
   :root {
     --bg: #0c0716; --panel: #160d26; --border: #3a2363; --text: #ece6f7; --muted: #9b8cb8;
@@ -77,12 +77,51 @@
   .action.EXIT { border-color: var(--down); background: color-mix(in srgb, var(--down) 10%, transparent); }
   .action.EXIT small, .action.EXIT .actionVerb { color: var(--down); }
   .note { color: var(--muted); font-size: 12px; }
-  nav.tabs { display: flex; gap: 6px; padding: 10px 16px 0; overflow-x: auto; max-width: 1400px; margin: 0 auto; scrollbar-width: none; }
-  nav.tabs a { font: 600 12px var(--mono); letter-spacing: .08em; color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 10px 10px 0 0; border: 1px solid transparent; border-bottom: 0; white-space: nowrap; }
-  nav.tabs a:hover { color: var(--text); }
-  nav.tabs a.active { color: var(--text); background: var(--panel); border-color: var(--border); }
-  nav.tabs a:focus-visible { outline: 2px solid var(--accent); }
   main[hidden] { display: none !important; }
+  .shell { display: grid; grid-template-columns: 190px minmax(0, 1fr); max-width: 1640px; margin: 0 auto; }
+  .content { min-width: 0; }
+  .content main { max-width: none; margin: 0; }
+  .rail { position: sticky; top: 0; align-self: start; height: calc(100vh - 50px); padding: 14px 8px 14px 16px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+  .rail .tabBtn { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; font: 700 13px var(--mono); letter-spacing: .12em; color: var(--muted); text-decoration: none; border: 1px solid transparent; }
+  .rail .tabBtn svg { width: 18px; height: 18px; flex: none; }
+  .rail .tabBtn:hover { color: var(--text); }
+  .rail .tabBtn.active { color: var(--text); background: var(--panel); border-color: var(--border); }
+  .rail .tabBtn.active svg { color: var(--accent); }
+  .rail .tabBtn:focus-visible, .rail .subs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .rail .subs { display: flex; flex-direction: column; margin: 2px 0 12px 21px; border-left: 1px solid var(--border); }
+  .rail .subs button { background: none; border: 0; text-align: left; color: var(--muted); font: 12px var(--mono); padding: 5px 12px; cursor: pointer; border-radius: 0 6px 6px 0; }
+  .rail .subs button:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .rail .mini { margin-top: auto; display: grid; gap: 2px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+  .rail .mini small { font: 600 9px var(--mono); letter-spacing: .15em; color: var(--muted); margin-top: 6px; }
+  .rail .mini small:first-child { margin-top: 0; }
+  .rail .mini b { font: 800 18px var(--mono); font-variant-numeric: tabular-nums; }
+  .sect { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; margin: 10px 0 -2px; font: 700 12px var(--mono); letter-spacing: .25em; color: var(--muted); text-transform: uppercase; scroll-margin-top: 12px; }
+  .sect:first-child { margin-top: 0; }
+  .sect::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+  @media (max-width: 800px) {
+    .shell { grid-template-columns: 1fr; }
+    .rail { position: fixed; inset: auto 0 0 0; height: auto; z-index: 20; flex-direction: row; gap: 8px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)); border-right: 0; border-top: 1px solid var(--border); background: var(--bg); }
+    .rail .subs, .rail .mini { display: none; }
+    .rail .tabBtn { flex: 1; justify-content: center; }
+    body { padding-bottom: 70px; }
+  }
+
+  /* confidence gauge */
+  .gaugeWrap { position: relative; max-width: 320px; margin: 0 auto; }
+  #gauge { display: block; width: 100%; overflow: visible; }
+  #gauge .seg { stroke-width: 5; stroke-linecap: round; transition: stroke .35s, opacity .35s; }
+  #gauge .gLbl { font: 700 10px var(--mono); letter-spacing: .12em; fill: var(--muted); }
+  #gauge .gLbl.up { fill: var(--up); } #gauge .gLbl.down { fill: var(--down); }
+  #needle { transform-origin: 120px 124px; transition: transform .7s cubic-bezier(.2, .9, .25, 1.15); }
+  #needle polygon { fill: var(--text); stroke: var(--bg); stroke-width: 1.5; stroke-linejoin: round; }
+  #gauge.hot-up #needle polygon { fill: var(--up); filter: drop-shadow(0 0 6px var(--up)); }
+  #gauge.hot-down #needle polygon { fill: var(--down); filter: drop-shadow(0 0 6px var(--down)); }
+  .gaugeRead { position: absolute; left: 0; right: 0; top: 50%; text-align: center; pointer-events: none; }
+  .gaugeRead .big { display: block; font-size: clamp(30px, 4.4vw, 40px); }
+  .gaugeRead .gSide { font: 700 11px var(--mono); letter-spacing: .2em; color: var(--muted); }
+  .gLegend { display: flex; justify-content: center; gap: 14px; font: 11px var(--mono); color: var(--muted); margin: 6px 0 10px; }
+  .gLegend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  @media (prefers-reduced-motion: reduce) { #needle, #gauge .seg { transition: none; } }
   .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
   .kpis .tile b { font-size: 22px; }
   canvas.chart { width: 100%; height: 260px; display: block; }
@@ -119,25 +158,49 @@
     <span id="feed" class="pill">connecting…</span>
   </div>
 </header>
-<nav class="tabs" id="tabs" aria-label="Sections">
-  <a href="#live" data-tab="live">LIVE</a>
-  <a href="#btc" data-tab="btc">BTC</a>
-  <a href="#whales" data-tab="whales">WHALES</a>
-  <a href="#profit" data-tab="profit">PROFIT</a>
-  <a href="#replay" data-tab="replay">REPLAY</a>
-  <a href="#learning" data-tab="learning">LEARNING</a>
+<div class="shell">
+<nav class="rail" aria-label="Sections">
+  <a href="#live" class="tabBtn" data-tab="live">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-8 6 16 3-8h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>LIVE</a>
+  <div class="subs" data-for="live">
+    <button type="button" data-sec="signal">Signal</button>
+    <button type="button" data-sec="btc">Bitcoin</button>
+    <button type="button" data-sec="whales">Whales</button>
+    <button type="button" data-sec="profit">Profit</button>
+  </div>
+  <a href="#lab" class="tabBtn" data-tab="lab">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>LAB</a>
+  <div class="subs" data-for="lab">
+    <button type="button" data-sec="replay">Replay</button>
+    <button type="button" data-sec="learning">Learning</button>
+    <button type="button" data-sec="log">Trade log</button>
+  </div>
+  <div class="mini" aria-live="polite">
+    <small>NOW</small><b id="miniCall" class="UNDETERMINED">—</b>
+    <small>CLOSES IN</small><b id="miniLeft">—</b>
+    <small>PAPER P&amp;L</small><b id="miniPnl">—</b>
+  </div>
 </nav>
+<div class="content">
 
 <main data-tab="live">
+  <h3 class="sect" id="sec-signal">Signal</h3>
   <section class="card">
     <h2>Confidence · model + market</h2>
-    <svg class="gauge" viewBox="0 0 200 120">
-      <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#7a3cff"/><stop offset="1" stop-color="#ffb020"/></linearGradient></defs>
-      <path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="#2a1a47" stroke-width="14" stroke-linecap="round"/>
-      <path id="arc" d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="url(#g)" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/>
-      <text id="confTxt" x="100" y="88" text-anchor="middle" font-size="30" font-weight="800" fill="#ffb020" font-family="monospace">—</text>
-      <text id="confSide" x="100" y="108" text-anchor="middle" font-size="9" fill="#9b8cb8" letter-spacing="2" font-family="monospace">FAVORED SIDE</text>
-    </svg>
+    <div class="gaugeWrap">
+      <svg id="gauge" viewBox="0 0 240 150" role="img" aria-label="Probability gauge from DOWN to UP">
+        <defs><filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+        <g id="gSegs"></g>
+        <g id="gTicks"></g>
+        <circle id="pipMarket" r="4" fill="var(--text)" stroke="var(--bg)" stroke-width="1.5"/>
+        <circle id="pipModel" r="4" fill="var(--accent)" stroke="var(--bg)" stroke-width="1.5"/>
+        <g id="needle"><polygon points="120,47 113,66 127,66"/></g>
+        <text x="14" y="146" class="gLbl down">DOWN</text>
+        <text x="226" y="146" text-anchor="end" class="gLbl up">UP</text>
+      </svg>
+      <div class="gaugeRead"><span id="confTxt" class="big">—</span><span id="confSide" class="gSide">—</span></div>
+    </div>
+    <div class="gLegend"><span><i style="background:var(--accent)"></i>model</span><span><i style="background:var(--text)"></i>Kalshi</span><span><i style="background:var(--warn);border-radius:1px;width:3px"></i>call line</span></div>
     <div class="row"><span>Flip risk (100% = coin flip)</span><b id="flip">—</b></div>
     <div class="bar"><div id="flipBar" style="width:0;background:linear-gradient(90deg,var(--up),var(--warn),var(--down))"></div></div>
     <div class="row"><span>Model P(UP)</span><b id="pModel">—</b></div>
@@ -224,14 +287,7 @@
     <canvas id="chart"></canvas>
   </section>
 
-  <section class="card wide note">
-    Paper trading only: no real money is used and no orders are sent. Over 15 minutes, BTC moves close to randomly. Kalshi's price already reflects what
-    traders know, and the model here is a plain volatility estimate, so don't treat any reading as an edge.
-    <div id="errs" class="err"></div>
-  </section>
-</main>
-
-<main data-tab="btc" hidden>
+  <h3 class="sect" id="sec-btc">Bitcoin</h3>
   <section class="card wide">
     <h2>Bitcoin · live (Coinbase BTC-USD)</h2>
     <div class="kpis">
@@ -255,13 +311,8 @@
     <div class="row"><span>Market sells</span><b id="pSellUsd" class="DOWN">—</b></div>
     <div class="note" style="margin-top:8px">Dollar value of Coinbase trades where the buyer (or seller) crossed the spread.</div>
   </section>
-  <section class="card">
-    <h2>Latest BTC whale prints</h2>
-    <div id="btcWhales" class="note">No large BTC trades seen yet.</div>
-  </section>
-</main>
 
-<main data-tab="whales" hidden>
+  <h3 class="sect" id="sec-whales">Whales</h3>
   <section class="card wide">
     <h2>Whale tracker</h2>
     <div class="kpis">
@@ -280,9 +331,9 @@
     <h2>BTC whales · big Coinbase trades</h2>
     <div id="cWhales" class="note">No large BTC trades seen yet.</div>
   </section>
-</main>
 
-<main data-tab="profit" hidden>
+  <h3 class="sect" id="sec-profit">Profit</h3>
+
   <section class="card wide">
     <h2>Paper profit tracker</h2>
     <div class="kpis">
@@ -300,18 +351,15 @@
     <canvas class="chart short" id="equityChart"></canvas>
     <div class="note" id="eqEmpty">The curve starts after the first round settles.</div>
   </section>
-  <section class="card wide">
-    <h2>Trade log</h2>
-    <div class="tbl-wrap">
-      <table>
-        <thead><tr><th style="text-align:left">ROUND</th><th>SIDE</th><th>ENTRY</th><th>EXIT</th><th>RESULT</th><th>CONTRACTS</th><th>P&amp;L</th></tr></thead>
-        <tbody id="ledger"><tr><td colspan="7" style="text-align:left" class="note">No settled trades yet.</td></tr></tbody>
-      </table>
-    </div>
+
+  <section class="card wide note">
+    Paper trading only: no real money is used and no orders are sent. Over 15 minutes, BTC moves close to randomly. Kalshi's price already reflects what
+    traders know, and the model here is a plain volatility estimate, so don't treat any reading as an edge.
+    <div id="errs" class="err"></div>
   </section>
 </main>
-
-<main data-tab="replay" hidden>
+<main data-tab="lab" hidden>
+  <h3 class="sect" id="sec-replay">Replay</h3>
   <section class="card wide">
     <h2>Trade replay</h2>
     <div class="controls">
@@ -343,9 +391,8 @@
     <h2>How it played out</h2>
     <div id="rpSummary" class="note">Pick a round to replay.</div>
   </section>
-</main>
 
-<main data-tab="learning" hidden>
+  <h3 class="sect" id="sec-learning">Learning</h3>
   <section class="card wide">
     <h2>Bot settings · tuned after every round</h2>
     <div class="paramGrid" id="params"></div>
@@ -373,7 +420,20 @@
     and checks which would have made the most paper profit. If that beats the current settings by enough, it moves each setting one step toward it.
     Settings that scored well on past rounds often do worse on new ones, so judge it by the PROFIT tab, which only counts trades made live.
   </section>
+
+  <h3 class="sect" id="sec-log">Trade log</h3>
+  <section class="card wide">
+    <h2>Trade log</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th style="text-align:left">ROUND</th><th>SIDE</th><th>ENTRY</th><th>EXIT</th><th>RESULT</th><th>CONTRACTS</th><th>P&amp;L</th></tr></thead>
+        <tbody id="ledger"><tr><td colspan="7" style="text-align:left" class="note">No settled trades yet.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
 </main>
+</div>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -441,17 +501,57 @@ function renderScore(s) {
 }
 
 // ---- tabs
-const TABS = ["live", "btc", "whales", "profit", "replay", "learning"];
+// Two tabs; old links (#btc, #replay, ...) jump to their section.
+const SECTION_TAB = { signal: "live", btc: "live", whales: "live", profit: "live", replay: "lab", learning: "lab", log: "lab" };
 let tab = "live";
 function showTab() {
   const h = location.hash.slice(1);
-  tab = TABS.includes(h) ? h : "live";
+  tab = h === "lab" || SECTION_TAB[h] === "lab" ? "lab" : "live";
   document.querySelectorAll("main[data-tab]").forEach((m) => (m.hidden = m.dataset.tab !== tab));
-  document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
-  if (tab === "replay") loadRounds();
-  if (lastState) renderTab(lastState);
+  document.querySelectorAll(".rail .tabBtn").forEach((a) => { a.classList.toggle("active", a.dataset.tab === tab); a.setAttribute("aria-current", a.dataset.tab === tab ? "page" : "false"); });
+  if (tab === "lab") loadRounds();
+  if (lastState) { renderTab(lastState); tick(); }
+  if (SECTION_TAB[h]) requestAnimationFrame(() => $("sec-" + h)?.scrollIntoView());
 }
 addEventListener("hashchange", showTab);
+document.querySelectorAll(".rail .subs button").forEach((b) => b.addEventListener("click", () => {
+  const sec = b.dataset.sec, want = SECTION_TAB[sec];
+  if (want !== tab) { location.hash = want; }
+  requestAnimationFrame(() => $("sec-" + sec)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+}));
+
+// ---- confidence gauge: 41 segments from DOWN (left) to UP (right)
+const GC = [120, 124], GN = 40;
+const gpt = (v, r) => { const a = Math.PI - v * Math.PI; return [GC[0] + r * Math.cos(a), GC[1] - r * Math.sin(a)]; };
+const gaugeSegs = [];
+(function buildGauge() {
+  const ns = "http://www.w3.org/2000/svg";
+  for (let i = 0; i <= GN; i++) {
+    const v = i / GN, [x1, y1] = gpt(v, 84), [x2, y2] = gpt(v, 102), el = document.createElementNS(ns, "line");
+    Object.entries({ x1, y1, x2, y2, class: "seg" }).forEach(([k, val]) => el.setAttribute(k, val));
+    el.dataset.v = v; $("gSegs").appendChild(el); gaugeSegs.push(el);
+  }
+})();
+let gaugeEntry = null;
+function drawGauge(p, pm, pk, entry) {
+  for (const el of gaugeSegs) {
+    const v = +el.dataset.v, side = v > 0.5 ? "up" : v < 0.5 ? "down" : "warn";
+    const lit = p != null && (p >= 0.5 ? v >= 0.5 && v <= p + 1e-9 : v <= 0.5 && v >= p - 1e-9);
+    const pastLine = entry && (v >= entry - 1e-9 || v <= 1 - entry + 1e-9);
+    el.style.stroke = lit ? `var(--${side})` : side === "up" ? "rgba(57,229,140,.12)" : side === "down" ? "rgba(255,90,110,.12)" : "#3a2363";
+    el.style.opacity = lit ? (pastLine ? 1 : 0.45 + 0.55 * Math.abs(v - 0.5) * 2) : 1;
+    lit && pastLine ? el.setAttribute("filter", "url(#glow)") : el.removeAttribute("filter");
+  }
+  if (entry !== gaugeEntry) {
+    gaugeEntry = entry;
+    $("gTicks").innerHTML = entry ? [entry, 1 - entry].map((v) => { const [x1, y1] = gpt(v, 78), [x2, y2] = gpt(v, 110); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--warn)" stroke-width="2" stroke-linecap="round"/>`; }).join("") : "";
+  }
+  const pip = (id, v) => { const el = $(id); if (v == null) { el.setAttribute("opacity", 0); return; } const [x, y] = gpt(v, 112); el.setAttribute("cx", x); el.setAttribute("cy", y); el.setAttribute("opacity", 1); };
+  pip("pipModel", pm); pip("pipMarket", pk);
+  $("needle").style.transform = `rotate(${((p ?? 0.5) - 0.5) * 180}deg)`;
+  const hot = p != null && entry && (p >= entry ? "hot-up" : p <= 1 - entry ? "hot-down" : "");
+  $("gauge").setAttribute("class", hot || "");
+}
 const money = (v, sign = false) => v == null ? "—" : (sign && v > 0 ? "+" : v < 0 ? "−" : "") + "$" + Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const kusd = (v) => v == null ? "—" : v >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? "$" + (v / 1e3).toFixed(1) + "k" : "$" + v.toFixed(0);
 const sgnCls = (v) => (v == null || v === 0 ? "" : v > 0 ? "pos" : "neg");
@@ -513,7 +613,6 @@ function renderBtc(s) {
   $("pBuy").style.width = bp * 100 + "%"; $("pSell").style.width = (1 - bp) * 100 + "%";
   $("pBuy").textContent = tot ? `BUY ${(bp * 100).toFixed(0)}%` : "BUY"; $("pSell").textContent = tot ? `SELL ${((1 - bp) * 100).toFixed(0)}%` : "SELL";
   $("pBuyUsd").textContent = kusd(buyUsd); $("pSellUsd").textContent = kusd(sellUsd);
-  renderWhaleList("btcWhales", s.whales.filter((w) => w.src === "btc").slice(0, 8), "No large BTC trades seen yet.");
   drawCandles(b.candles, s);
 }
 function drawCandles(c, s) {
@@ -737,12 +836,18 @@ function renderReplay() {
 }
 
 let lastState = null;
+function renderMini(s) {
+  const a = s.action, txt = !a ? "—" : a.verb === "WAIT" ? "WAIT" : `${a.verb} ${a.side}`;
+  $("miniCall").textContent = txt; $("miniCall").className = !a || a.verb === "WAIT" ? "UNDETERMINED" : a.verb === "EXIT" ? "DOWN" : a.side;
+  $("miniLeft").textContent = s.secsLeft != null ? mmss(s.secsLeft) : "—"; $("miniLeft").className = s.secsLeft != null && s.secsLeft <= 60 ? "DOWN" : "";
+  $("miniPnl").textContent = money(s.paper.total, true); $("miniPnl").className = sgnCls(s.paper.total);
+}
 function renderTab(s) {
-  if (tab === "btc") renderBtc(s);
-  else if (tab === "whales") renderWhales(s);
-  else if (tab === "profit") renderProfit(s);
-  else if (tab === "learning") renderLearning(s);
-  else if (tab === "replay") {
+  renderProfit(s);
+  renderMini(s);
+  if (tab === "live") { renderBtc(s); renderWhales(s); }
+  else {
+    renderLearning(s);
     loadRounds(); // throttled to every 15 s
     // Follow the live round while the viewer is parked at its latest second.
     const live = rounds.find((r) => r.live);
@@ -799,8 +904,9 @@ async function tick() {
   $("actionVerb").dataset.v = $("actionVerb").textContent;
 
   const conf = s.confidence;
-  $("arc").setAttribute("stroke-dasharray", `${conf == null ? 0 : ((conf - 0.5) / 0.5) * 100} 100`);
+  drawGauge(s.pBlend, s.pModel, s.pMarket, s.roundParams?.entry ?? s.params?.entry);
   $("confTxt").textContent = pct(conf, 0);
+  $("confTxt").className = "big " + (s.pBlend == null ? "" : s.pBlend >= 0.5 ? "UP" : "DOWN");
   $("confSide").textContent = s.pBlend == null ? "—" : s.pBlend >= 0.5 ? "FAVORS UP" : "FAVORS DOWN";
   $("flip").textContent = pct(s.flipRisk, 0);
   $("flipBar").style.width = (s.flipRisk ?? 0) * 100 + "%";
