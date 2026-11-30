@@ -596,5 +596,7 @@ http.createServer(async (req, res) => {
   }
   if (url.pathname === "/subscribe.html") return sendFile(res, subscribeHtml);
   if (url.pathname === "/preview" && FREE_PREVIEW) return sendFile(res, html);
+  // Unknown page (old or mistyped link): send people to the front page instead of a dead end.
+  if (req.method === "GET" && !url.pathname.startsWith("/api/")) { res.writeHead(302, { Location: "/" }); return res.end(); }
   res.writeHead(404); res.end("not found");
 }).listen(PORT, () => console.log(`Dashboard on http://localhost:${PORT}${DEMO ? "  (DEMO data)" : ""}${billing.enabled ? "  (Stripe billing ON)" : "  (billing off: everything free)"}`));
