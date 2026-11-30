@@ -1047,6 +1047,7 @@ async function tick() {
   let s;
   try {
     const r = await fetch("/api/state", { cache: "no-store" });
+    if (r.status === 402) { location.href = "/"; return; } // subscription ended: back to the plans page
     s = await r.json();
   } catch {
     $("feed").textContent = "server offline"; $("feed").className = "pill bad"; return;

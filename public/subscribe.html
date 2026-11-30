@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stat &amp; XTR's Market Bot</title>
+<meta name="description" content="Live HOLD/EXIT calls, whale tracking, paper-trade profit tracking and replay for Kalshi's 15-minute Bitcoin markets.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;900&display=swap">
+<style>
+  :root {
+    --bg: #05030c; --panel: rgba(22, 13, 38, .74); --border: #3a2363; --text: #ece6f7; --muted: #a497c0;
+    --up: #39e58c; --down: #ff5a6e; --warn: #ffb020; --accent: #a970ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --display: "Orbitron", "Arial Black", system-ui, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; color: var(--text); font: 16px/1.55 system-ui, sans-serif; background: var(--bg); }
+  body::before { content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
+    background:
+      radial-gradient(ellipse 60% 45% at 18% 22%, rgba(122, 60, 255, .32), transparent 70%),
+      radial-gradient(ellipse 50% 40% at 85% 15%, rgba(40, 90, 255, .22), transparent 70%),
+      radial-gradient(ellipse 55% 50% at 75% 80%, rgba(255, 60, 170, .18), transparent 70%),
+      radial-gradient(ellipse 45% 35% at 30% 85%, rgba(0, 200, 255, .12), transparent 70%), var(--bg); }
+  #space { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  a { color: var(--accent); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: 700 13px var(--mono); letter-spacing: .1em; padding: 12px 22px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); background: transparent; text-decoration: none; cursor: pointer; }
+  .btn:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .btn.go { background: var(--up); border-color: var(--up); color: #05030c; font-weight: 800; box-shadow: 0 0 22px color-mix(in srgb, var(--up) 45%, transparent); }
+  .btn.go:hover { filter: brightness(1.1); }
+  .btn:focus-visible, .plan:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-block: 18px; }
+  .brand { display: flex; align-items: center; gap: .45em; flex-wrap: wrap; font: 900 clamp(16px, 2.4vw, 22px)/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; margin: 0; }
+  .brand .names { background: linear-gradient(90deg, #c9a6ff, var(--accent) 45%, var(--warn)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 10px rgba(169, 112, 255, .45)); }
+  .brand .bot { font-weight: 600; letter-spacing: .14em; }
+  .cash { display: inline-grid; place-items: center; width: 1.35em; height: 1.35em; border-radius: 50%; font-size: .85em; color: #05030c; background: var(--up); box-shadow: 0 0 14px color-mix(in srgb, var(--up) 70%, transparent); }
+  header .btn { padding: 8px 16px; font-size: 12px; }
+
+  .hero { padding-block: clamp(40px, 9vw, 96px) 40px; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 40px; align-items: center; }
+  .eyebrow { font: 700 12px var(--mono); letter-spacing: .25em; color: var(--up); text-transform: uppercase; }
+  h1.headline { font: 900 clamp(32px, 5.6vw, 58px)/1.05 var(--display); letter-spacing: .01em; margin: 12px 0 18px; text-wrap: balance; }
+  h1.headline em { font-style: normal; color: var(--up); text-shadow: 0 0 24px color-mix(in srgb, var(--up) 45%, transparent); }
+  .lede { color: var(--muted); font-size: clamp(16px, 1.8vw, 19px); max-width: 52ch; margin: 0 0 26px; }
+  .ctaRow { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+
+  /* static preview card of the signal panel */
+  .preview { background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 20px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 30px 80px rgba(0, 0, 0, .45); transform: rotate(1.5deg); }
+  .preview small { display: block; font: 700 10px var(--mono); letter-spacing: .18em; color: var(--accent); }
+  .pv-call { font: 800 40px/1.1 var(--mono); color: var(--up); text-shadow: 0 0 18px color-mix(in srgb, var(--up) 40%, transparent); margin: 6px 0 12px; }
+  .pv-box { border: 1px solid var(--up); background: color-mix(in srgb, var(--up) 8%, transparent); border-radius: 12px; padding: 12px; }
+  .pv-box b { font: 800 24px var(--mono); color: var(--up); }
+  .pv-box p { margin: 4px 0 0; font-size: 13px; color: var(--text); }
+  .pv-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .pv-row div { border: 1px solid #2a1a47; border-radius: 10px; padding: 8px 10px; background: rgba(12, 6, 26, .6); }
+  .pv-row b { font: 700 17px var(--mono); }
+  .pv-tag { position: absolute; }
+  .sample { font: 600 10px var(--mono); color: var(--muted); letter-spacing: .12em; text-align: right; margin-top: 10px; }
+
+  section.block { padding-block: 40px; }
+  h2.sh { font: 900 clamp(22px, 3vw, 30px)/1.15 var(--display); letter-spacing: .04em; margin: 0 0 8px; text-wrap: balance; }
+  .sub { color: var(--muted); margin: 0 0 24px; max-width: 60ch; }
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .feat { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .feat svg { width: 28px; height: 28px; color: var(--accent); }
+  .feat h3 { font: 700 15px var(--display); letter-spacing: .06em; margin: 10px 0 6px; }
+  .feat p { margin: 0; color: var(--muted); font-size: 14px; }
+
+  .proof { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }
+  .stat small { font: 700 11px var(--mono); letter-spacing: .15em; color: var(--muted); }
+  .stat b { display: block; font: 800 32px var(--mono); font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .pos { color: var(--up); } .neg { color: var(--down); }
+
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+  .plan { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 22px; border-radius: 18px; border: 1px solid var(--border); background: var(--panel); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--text); text-decoration: none; transition: transform .15s, border-color .15s; }
+  .plan:hover { transform: translateY(-3px); border-color: var(--accent); }
+  .plan.pop { border-color: var(--up); box-shadow: 0 0 34px color-mix(in srgb, var(--up) 22%, transparent); }
+  .tag2 { align-self: flex-start; font: 700 10px var(--mono); letter-spacing: .12em; padding: 3px 9px; border-radius: 999px; background: var(--up); color: #05030c; min-height: 20px; }
+  .tag2.save { background: var(--warn); } .tag2.ghost { background: transparent; }
+  .pname { font: 900 16px var(--display); letter-spacing: .1em; margin-top: 8px; }
+  .pamt { font: 800 40px/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+  .plan .muted { color: var(--muted); font-size: 14px; }
+  .plan .btn { margin-top: 16px; }
+  .plans .loading { color: var(--muted); }
+  ul.incl { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: 14px; }
+  ul.incl li::before { content: "✓ "; color: var(--up); font-weight: 700; }
+
+  .faq { display: grid; gap: 10px; }
+  details { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 18px; }
+  summary { cursor: pointer; font-weight: 650; }
+  details p { color: var(--muted); margin: 10px 0 2px; }
+
+  footer { padding-block: 40px 60px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); margin-top: 30px; }
+
+  dialog { background: #160d26; color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 22px; width: min(440px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgba(5, 3, 12, .75); }
+  dialog h2 { font: 900 16px var(--display); letter-spacing: .08em; margin: 0 0 6px; }
+  dialog input { width: 100%; margin-top: 6px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: #0f0820; color: var(--text); font: 14px var(--mono); }
+  dialog .note { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+
+  @media (max-width: 820px) { .hero { grid-template-columns: 1fr; } .preview { transform: none; } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .plan { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="space" aria-hidden="true"></canvas>
+
+<div class="wrap">
+  <header>
+    <p class="brand"><span class="names">Stat &amp; XTR's</span><span class="bot">Market Bot</span><span class="cash" aria-hidden="true">$</span></p>
+    <button class="btn" type="button" data-keydlg>I HAVE A KEY</button>
+  </header>
+
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Kalshi · 15-minute Bitcoin markets</div>
+      <h1 class="headline">Every round, <em>one clear call.</em></h1>
+      <p class="lede">The bot watches Kalshi's 15-minute Bitcoin markets around the clock. It makes a call each round, tells you when to hold and when it truly flipped, tracks the whales, and keeps an honest scoreboard of how it's doing.</p>
+      <div class="ctaRow">
+        <a class="btn go" href="#plans">SEE PLANS</a>
+        <a class="btn" href="/preview" id="previewLink" hidden>TRY THE FREE PREVIEW</a>
+      </div>
+    </div>
+    <div class="preview" aria-label="Example of the signal panel">
+      <small>MARKET DIRECTION</small>
+      <div class="pv-call">UP</div>
+      <div class="pv-box"><small style="color:var(--up)">ACTION ORACLE</small><b>HOLD UP</b><p>UP call on track (68% on the UP side). Hold.</p></div>
+      <div class="pv-row">
+        <div><small>CLOSES IN</small><b>06:42</b></div>
+        <div><small>WHALES ▲ / ▼</small><b><span class="pos">$4.3k</span> / <span class="neg">$1.1k</span></b></div>
+      </div>
+      <div class="sample">EXAMPLE SCREEN</div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="whatH">
+    <h2 class="sh" id="whatH">What you get</h2>
+    <p class="sub">Everything runs live in your browser, on your phone or computer.</p>
+    <div class="features">
+      <div class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-8 6 16 3-8h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><h3>HOLD / EXIT calls</h3><p>A call each round, with live status: on track, contested or under pressure. EXIT fires only when a flip holds.</p></div>
+      <div class="feat"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 17c0 5 5 8 11 8 7 0 12-4 14-10l1-5c-1 1-3 2-4 2-2 0-3-2-5-2-6 0-8 7-17 7z" fill="currentColor"/></svg><h3>Whale tracker</h3><p>Big Kalshi bets and big Bitcoin trades as they land, plus how much money sits on UP versus DOWN.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 16l4-5 4 3 6-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><h3>Profit tracker</h3><p>Every call paper-traded at real Kalshi prices with fees, a full trade log and a running profit chart.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg><h3>Round replay</h3><p>Rewind any round second by second: price, odds, whales and exactly when the bot moved.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><h3>Self-tuning</h3><p>After every round the bot replays its history and adjusts its settings. Every change is logged.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><h3>Alerts</h3><p>Sounds and pop-ups for new calls, EXITs and whales, even when the tab is in the background.</p></div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="proofH">
+    <h2 class="sh" id="proofH">The live scoreboard</h2>
+    <p class="sub" id="proofSub">Every call is checked against Kalshi's official result. Nothing is edited.</p>
+    <div class="proof">
+      <div class="stat"><small>CALLS WON – LOST</small><b id="pRec">—</b></div>
+      <div class="stat"><small>HIT RATE</small><b id="pHit">—</b></div>
+      <div class="stat"><small>PAPER PROFIT</small><b id="pPnl">—</b></div>
+      <div class="stat"><small>PAPER TRADES</small><b id="pTrades">—</b></div>
+    </div>
+  </section>
+
+  <section class="block" id="plans" aria-labelledby="plansH">
+    <h2 class="sh" id="plansH">Choose your plan</h2>
+    <p class="sub">Every plan unlocks the whole bot. Cancel anytime.</p>
+    <div class="plans" id="planGrid"><p class="loading">Loading plans…</p></div>
+    <ul class="incl"><li>HOLD / EXIT calls</li><li>Whale tracker</li><li>Profit tracker</li><li>Replay</li><li>Self-tuning</li><li>Alerts</li><li>Secure checkout by Stripe</li></ul>
+  </section>
+
+  <section class="block" aria-labelledby="faqH">
+    <h2 class="sh" id="faqH">Questions</h2>
+    <div class="faq">
+      <details><summary>Does the bot trade with my money?</summary><p>No. It shows calls and tracks them with paper trades (pretend money at real prices). You decide whether to trade on Kalshi yourself.</p></details>
+      <details><summary>How do I use it on my phone and computer?</summary><p>After you pay, you get an access key. Tap <b>I HAVE A KEY</b> on any device and paste it in.</p></details>
+      <details><summary>Can I cancel?</summary><p>Yes, anytime, from the MANAGE button inside the bot. You keep access until the end of the period you paid for.</p></details>
+      <details><summary>Is it guaranteed to make money?</summary><p>No. Short-term Bitcoin moves are close to random, and no tool can guarantee results. The scoreboard shows exactly how the calls have done.</p></details>
+    </div>
+  </section>
+
+  <footer>
+    Analytics and paper trading only. Not financial advice. No results are guaranteed, and past performance doesn't predict future results. 18+.
+    Kalshi is a trademark of its owner; this bot is not affiliated with Kalshi or Coinbase.
+  </footer>
+</div>
+
+<dialog id="keyDlg" aria-labelledby="keyTitle">
+  <form method="post" action="/auth/key">
+    <h2 id="keyTitle">Enter your access key</h2>
+    <p class="note">You got this key on the page shown right after you paid.</p>
+    <label for="keyInput" class="note">Access key</label>
+    <input id="keyInput" name="key" required autocomplete="off" spellcheck="false" placeholder="cus_…">
+    <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+      <button class="btn go" type="submit">UNLOCK</button>
+      <button class="btn" type="button" id="keyCancel">CANCEL</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const DAYS = { day: 1, week: 7, month: 30.4375, year: 365.25 };
+const fmt = (a, cur) => a.toLocaleString(undefined, { style: "currency", currency: cur.toUpperCase(), minimumFractionDigits: a % 1 ? 2 : 0 });
+const perDay = (p) => (p.amount != null && p.interval ? p.amount / (DAYS[p.interval] * (p.intervalCount || 1)) : null);
+
+document.addEventListener("click", (e) => { if (e.target.closest("[data-keydlg]")) { $("keyDlg").showModal(); $("keyInput").focus(); } });
+$("keyCancel").addEventListener("click", () => $("keyDlg").close());
+
+async function loadPlans() {
+  let me = null;
+  try { me = await (await fetch("/api/me", { cache: "no-store" })).json(); } catch {}
+  if (me && me.paid) { location.replace("/"); return; } // already subscribed (or billing off)
+  const ps = me?.plans || [];
+  if (!ps.length) { $("planGrid").innerHTML = '<p class="loading">Plans are being set up. Check back soon.</p>'; return; }
+  const worst = Math.max(...ps.map(perDay).filter((v) => v != null));
+  $("planGrid").innerHTML = ps.map((p) => {
+    const pd = perDay(p), save = pd != null && worst ? Math.round((1 - pd / worst) * 100) : 0;
+    const tag = p.plan === "monthly" ? '<span class="tag2">MOST POPULAR</span>' : save >= 5 ? `<span class="tag2 save">SAVE ${save}%</span>` : '<span class="tag2 ghost"></span>';
+    return `<a class="plan${p.plan === "monthly" ? " pop" : ""}" href="/subscribe?plan=${encodeURIComponent(p.plan)}">
+      ${tag}
+      <span class="pname">${esc(p.label)}</span>
+      <span class="pamt">${p.amount == null ? "—" : fmt(p.amount, p.currency)}</span>
+      <span class="muted">${p.interval ? "every " + (p.intervalCount > 1 ? p.intervalCount + " " + p.interval + "s" : p.interval) : "price unavailable"}</span>
+      <span class="muted">${pd != null && p.interval !== "week" ? fmt(pd * 7, p.currency) + " per week" : "&nbsp;"}</span>
+      <span class="btn go">CHOOSE ${esc(p.label.toUpperCase())}</span>
+    </a>`;
+  }).join("");
+}
+
+async function loadProof() {
+  try {
+    const d = await (await fetch("/api/public", { cache: "no-store" })).json();
+    if (d.freePreview) $("previewLink").hidden = false;
+    const n = d.record.wins + d.record.losses;
+    if (!n) { $("proofSub").textContent = "The scoreboard fills in as rounds settle. Every call is checked against Kalshi's official result."; return; }
+    $("pRec").textContent = `${d.record.wins}–${d.record.losses}`;
+    $("pHit").textContent = Math.round((d.record.wins / n) * 100) + "%";
+    const t = d.paper.total;
+    $("pPnl").textContent = (t > 0 ? "+" : t < 0 ? "−" : "") + "$" + Math.abs(t).toFixed(2);
+    $("pPnl").className = t > 0 ? "pos" : t < 0 ? "neg" : "";
+    $("pTrades").textContent = d.paper.trades;
+    if (n < 30) $("proofSub").textContent = `Every call is checked against Kalshi's official result. Only ${n} rounds so far, so it's early.`;
+  } catch {}
+}
+loadPlans(); loadProof();
+
+// Starfield, same as inside the bot.
+(() => {
+  const cv = $("space"), g = cv.getContext("2d");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const tints = ["255,255,255", "200,180,255", "170,200,255", "255,220,240"];
+  let W, H, stars = [], shoot = null, last = performance.now();
+  function size() {
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    stars = Array.from({ length: Math.round(Math.min(420, (W * H) / 4200)) }, () => { const z = Math.random(); return { x: Math.random() * W, y: Math.random() * H, z, r: 0.3 + z * 1.4, tw: Math.random() * 6.28, sp: 0.5 + Math.random() * 2, c: tints[(Math.random() * 4) | 0] }; });
+  }
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    g.clearRect(0, 0, W, H);
+    for (const s of stars) {
+      if (!still) { s.x -= (2 + s.z * 8) * dt; s.tw += s.sp * dt; if (s.x < -2) { s.x = W + 2; s.y = Math.random() * H; } }
+      const a = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(s.tw)) * (0.4 + s.z * 0.6);
+      g.fillStyle = `rgba(${s.c},${a})`; g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.283); g.fill();
+    }
+    if (!still) {
+      if (!shoot && Math.random() < dt / 7) shoot = { x: Math.random() * W * 0.8 + W * 0.2, y: Math.random() * H * 0.4, vx: -(500 + Math.random() * 300), vy: 180 + Math.random() * 120, life: 1 };
+      if (shoot) {
+        const s = shoot, tx = s.x - s.vx * 0.12, ty = s.y - s.vy * 0.12, gr = g.createLinearGradient(s.x, s.y, tx, ty);
+        gr.addColorStop(0, `rgba(255,255,255,${s.life})`); gr.addColorStop(1, "rgba(200,170,255,0)");
+        g.strokeStyle = gr; g.lineWidth = 1.6; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(tx, ty); g.stroke();
+        s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt * 0.9;
+        if (s.life <= 0 || s.x < -50 || s.y > H + 50) shoot = null;
+      }
+      requestAnimationFrame(frame);
+    }
+  }
+  addEventListener("resize", () => { size(); if (still) frame(performance.now()); });
+  size(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

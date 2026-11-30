@@ -48,7 +48,11 @@ Billing is off until `STRIPE_SECRET_KEY` and at least one plan price are set; un
 everything is free. Offer any mix of weekly, monthly and yearly plans; with more than one,
 GET PRO opens a plan picker showing each price and the savings on longer plans. With them set:
 
-- **Free:** confidence gauge, market direction, Kalshi market, Bitcoin, scoreboard.
+Visitors without an active subscription see the subscription page (`public/subscribe.html`):
+the pitch, the plans, the public scoreboard and an access-key box. Subscribers see the bot.
+Set `FREE_PREVIEW=1` to also offer a limited preview at `/preview`:
+
+- **Preview:** confidence gauge, market direction, Kalshi market, Bitcoin, scoreboard.
 - **Pro:** HOLD/EXIT calls, whales, paper profit, alerts, and the LAB (replay, learning, trade log).
 
 Visitors click **GET PRO**, pay on Stripe Checkout, and come back unlocked. They get an

@@ -559,6 +559,9 @@ if (DEMO) {
 }
 
 const html = path.join(__dirname, "public", "index.html");
+const subscribeHtml = path.join(__dirname, "public", "subscribe.html");
+const FREE_PREVIEW = process.env.FREE_PREVIEW === "1";
+const sendFile = (res, file) => { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); fs.createReadStream(file).pipe(res); };
 const json = (res, data, code = 200) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(data)); };
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
@@ -570,7 +573,9 @@ http.createServer(async (req, res) => {
   if (url.pathname === "/api/state") {
     const view = state.view || baseView(Date.now());
     const u = await billing.user(req);
-    return json(res, u.paid ? view : billing.redact(view));
+    if (u.paid) return json(res, view);
+    if (!FREE_PREVIEW) return json(res, { error: "Subscribe to see the bot." }, 402);
+    return json(res, billing.redact(view));
   }
   if (url.pathname === "/api/rounds" || url.pathname === "/api/round") {
     if (!(await billing.user(req)).paid) return json(res, { error: "Replay is part of Pro." }, 402);
@@ -580,9 +585,16 @@ http.createServer(async (req, res) => {
     const d = roundDetail(url.searchParams.get("ticker") || "");
     return d ? json(res, d) : json(res, { error: "Round not found" }, 404);
   }
-  if (url.pathname === "/" || url.pathname === "/index.html") {
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    return fs.createReadStream(html).pipe(res);
+  // Public track record for the subscription page (no live signals).
+  if (url.pathname === "/api/public") {
+    const v = state.view || baseView(Date.now());
+    return json(res, { record: { wins: v.record.wins, losses: v.record.losses }, paper: { total: v.paper.total, trades: v.paper.trades, wins: v.paper.wins }, freePreview: FREE_PREVIEW });
   }
+  if (url.pathname === "/" || url.pathname === "/index.html") {
+    const u = await billing.user(req);
+    return sendFile(res, u.paid ? html : subscribeHtml);
+  }
+  if (url.pathname === "/subscribe.html") return sendFile(res, subscribeHtml);
+  if (url.pathname === "/preview" && FREE_PREVIEW) return sendFile(res, html);
   res.writeHead(404); res.end("not found");
 }).listen(PORT, () => console.log(`Dashboard on http://localhost:${PORT}${DEMO ? "  (DEMO data)" : ""}${billing.enabled ? "  (Stripe billing ON)" : "  (billing off: everything free)"}`));
