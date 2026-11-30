@@ -1,0 +1,8 @@
+{
+  "name": "btc15-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Read-only live dashboard for Kalshi 15-minute BTC markets",
+  "scripts": { "start": "node server.js", "demo": "DEMO=1 node server.js" },
+  "engines": { "node": ">=18" }
+}

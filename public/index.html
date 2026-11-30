@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC 15m Dashboard</title>
+<style>
+  :root {
+    --bg: #0c0716; --panel: #160d26; --border: #3a2363; --text: #ece6f7; --muted: #9b8cb8;
+    --up: #39e58c; --down: #ff5a6e; --warn: #ffb020; --accent: #a970ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 8px; }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .08em; }
+  .pill { font: 600 11px var(--mono); padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+  .pill.ok { color: var(--up); border-color: color-mix(in srgb, var(--up) 50%, transparent); }
+  .pill.bad { color: var(--down); border-color: color-mix(in srgb, var(--down) 50%, transparent); }
+  .pill.demo { color: var(--warn); border-color: var(--warn); }
+  main { display: grid; gap: 14px; padding: 14px 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); max-width: 1400px; margin: 0 auto; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; min-width: 0; }
+  .card h2 { font: 600 11px var(--mono); letter-spacing: .15em; color: var(--accent); margin: 0 0 10px; text-transform: uppercase; }
+  .row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #2a1a47; font-variant-numeric: tabular-nums; }
+  .row:last-child { border-bottom: 0; }
+  .row span:first-child { color: var(--muted); }
+  .big { font: 800 clamp(30px, 5vw, 44px)/1.1 var(--mono); letter-spacing: .04em; }
+  .UP { color: var(--up); } .DOWN { color: var(--down); } .UNDETERMINED { color: var(--warn); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .tile { background: #0f0820; border: 1px solid #2a1a47; border-radius: 10px; padding: 8px; min-width: 0; }
+  .tile small { display: block; color: var(--muted); font: 600 10px var(--mono); letter-spacing: .1em; }
+  .tile b { font: 700 18px var(--mono); font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: #2a1a47; border-radius: 4px; overflow: hidden; margin: 6px 0 10px; }
+  .bar > div { height: 100%; transition: width .4s; }
+  .gauge { display: block; margin: 0 auto; max-width: 260px; width: 100%; }
+  .events { list-style: none; padding: 0; margin: 10px 0 0; max-height: 220px; overflow: auto; }
+  .events li { padding: 8px 10px; margin-bottom: 6px; border-left: 3px solid var(--border); background: #0f0820; border-radius: 6px; font-size: 12px; }
+  .events li time { color: var(--muted); font-family: var(--mono); margin-right: 8px; }
+  table { width: 100%; border-collapse: collapse; font: 13px var(--mono); font-variant-numeric: tabular-nums; }
+  td, th { padding: 3px 6px; text-align: right; }
+  th { color: var(--muted); font-size: 10px; letter-spacing: .1em; }
+  td.depth { position: relative; }
+  td.depth i { position: absolute; inset: 2px auto 2px 0; opacity: .25; border-radius: 3px; }
+  canvas#chart { width: 100%; height: 240px; display: block; }
+  .wide { grid-column: 1 / -1; }
+  .action { margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+  .action small { font: 600 10px var(--mono); letter-spacing: .15em; color: var(--warn); }
+  .actionVerb { font: 800 30px/1.15 var(--mono); letter-spacing: .04em; color: var(--warn); }
+  .action.HOLD { border-color: var(--up); background: color-mix(in srgb, var(--up) 8%, transparent); }
+  .action.HOLD small, .action.HOLD .actionVerb { color: var(--up); }
+  .action.HOLD.weak { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+  .action.HOLD.weak small, .action.HOLD.weak .actionVerb { color: var(--warn); }
+  .action.EXIT { border-color: var(--down); background: color-mix(in srgb, var(--down) 10%, transparent); }
+  .action.EXIT small, .action.EXIT .actionVerb { color: var(--down); }
+  .note { color: var(--muted); font-size: 12px; }
+  .err { color: var(--down); font: 12px var(--mono); }
+  @media (max-width: 420px) { .grid4 { grid-template-columns: 1fr 1fr; } main { padding: 12px 16px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>BTC · 15-MIN MARKET WATCH</h1>
+  <div style="display:flex;gap:6px;flex-wrap:wrap">
+    <span id="mode" class="pill">—</span>
+    <span id="feed" class="pill">connecting…</span>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Confidence · model + market</h2>
+    <svg class="gauge" viewBox="0 0 200 120">
+      <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#7a3cff"/><stop offset="1" stop-color="#ffb020"/></linearGradient></defs>
+      <path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="#2a1a47" stroke-width="14" stroke-linecap="round"/>
+      <path id="arc" d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="url(#g)" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/>
+      <text id="confTxt" x="100" y="88" text-anchor="middle" font-size="30" font-weight="800" fill="#ffb020" font-family="monospace">—</text>
+      <text id="confSide" x="100" y="108" text-anchor="middle" font-size="9" fill="#9b8cb8" letter-spacing="2" font-family="monospace">FAVORED SIDE</text>
+    </svg>
+    <div class="row"><span>Flip risk (100% = coin flip)</span><b id="flip">—</b></div>
+    <div class="bar"><div id="flipBar" style="width:0;background:linear-gradient(90deg,var(--up),var(--warn),var(--down))"></div></div>
+    <div class="row"><span>Model P(UP)</span><b id="pModel">—</b></div>
+    <div class="row"><span>Kalshi implied P(UP)</span><b id="pMarket">—</b></div>
+    <div class="row"><span>Blended P(UP)</span><b id="pBlend">—</b></div>
+    <div class="row"><span>Model − market</span><b id="edge">—</b></div>
+    <div class="row"><span>Odds price touches target</span><b id="touch">—</b></div>
+  </section>
+
+  <section class="card">
+    <h2>Signal</h2>
+    <div class="note">Market direction</div>
+    <div id="call" class="big UNDETERMINED">—</div>
+    <div class="note" id="callSub">—</div>
+    <div id="actionBox" class="action">
+      <small>ACTION ORACLE</small>
+      <div id="actionVerb" class="actionVerb">WAIT</div>
+      <div id="actionText" class="note" style="color:var(--text)">—</div>
+    </div>
+    <div class="grid2">
+      <div class="tile"><small>SPOT (COINBASE)</small><b id="spot">—</b></div>
+      <div class="tile"><small>CLOSES IN</small><b id="left">—</b></div>
+      <div class="tile"><small>TARGET</small><b id="strike">—</b></div>
+      <div class="tile"><small>1-MIN σ</small><b id="sig">—</b></div>
+    </div>
+    <div class="row" style="margin-top:10px"><span>Spot vs target</span><b id="diff">—</b></div>
+    <div class="note" style="margin-top:8px">Kalshi settles on the CF Benchmarks BTC index averaged over the final minute, not on Coinbase. Expect small differences.</div>
+  </section>
+
+  <section class="card">
+    <h2>Kalshi live market</h2>
+    <div class="note" id="ticker">—</div>
+    <div class="grid4">
+      <div class="tile"><small>YES BID</small><b id="yb" class="UP">—</b></div>
+      <div class="tile"><small>YES ASK</small><b id="ya" class="UP">—</b></div>
+      <div class="tile"><small>NO BID</small><b id="nb" class="DOWN">—</b></div>
+      <div class="tile"><small>NO ASK</small><b id="na" class="DOWN">—</b></div>
+    </div>
+    <div class="grid4">
+      <div class="tile" style="grid-column:span 2"><small>VOLUME</small><b id="vol">—</b></div>
+      <div class="tile"><small>OPEN INT</small><b id="oi">—</b></div>
+      <div class="tile"><small>LAST</small><b id="last">—</b></div>
+    </div>
+    <div class="row" style="margin-top:10px"><span>Window progress</span><b id="prog">—</b></div>
+    <div class="bar"><div id="progBar" style="width:0;background:var(--accent)"></div></div>
+    <table>
+      <thead><tr><th>YES BID</th><th>QTY</th><th>NO BID</th><th>QTY</th></tr></thead>
+      <tbody id="book"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Initial call · live feed</h2>
+    <div id="initial" class="note">Waiting for the first clear read this window…</div>
+    <ul class="events" id="events"></ul>
+  </section>
+
+  <section class="card wide">
+    <h2>Live window chart <span class="note" style="letter-spacing:0;text-transform:none">· purple price · dashed target · shaded ±1σ path to close</span></h2>
+    <canvas id="chart"></canvas>
+  </section>
+
+  <section class="card wide note">
+    Read-only analytics. No trades are placed. Over 15 minutes, BTC moves close to randomly. Kalshi's price already reflects what
+    traders know, and the model here is a plain volatility estimate, so don't treat any reading as an edge.
+    <div id="errs" class="err"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const pct = (p, d = 1) => (p == null ? "—" : (p * 100).toFixed(d) + "%");
+const usd = (v) => (v == null ? "—" : "$" + v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const c = (v) => (v == null ? "—" : v + "¢");
+const num = (v) => (v == null ? "—" : Number(v).toLocaleString());
+const clock = (t) => new Date(t).toLocaleTimeString();
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+async function tick() {
+  let s;
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    s = await r.json();
+  } catch {
+    $("feed").textContent = "server offline"; $("feed").className = "pill bad"; return;
+  }
+  const errs = Object.values(s.errors || {});
+  $("mode").textContent = s.demo ? "DEMO DATA" : "LIVE";
+  $("mode").className = "pill " + (s.demo ? "demo" : "ok");
+  $("feed").textContent = errs.length ? "feed error" : `Kalshi ${s.latency?.kalshi ?? "—"}ms`;
+  $("feed").className = "pill " + (errs.length ? "bad" : "ok");
+  $("errs").textContent = errs.join(" · ");
+
+  $("spot").textContent = usd(s.spot);
+  $("sig").textContent = s.sigma1mUsd ? "$" + s.sigma1mUsd.toFixed(2) : "—";
+
+  const m = s.market;
+  if (!m) { $("call").textContent = "NO MARKET"; $("callSub").textContent = "No open " + s.series + " market right now."; drawChart(s); return; }
+
+  $("ticker").textContent = `${m.ticker} · ${m.title}`;
+  $("strike").textContent = usd(m.strike);
+  $("left").textContent = mmss(s.secsLeft);
+  const diff = s.spot != null && m.strike != null ? s.spot - m.strike : null;
+  $("diff").textContent = diff == null ? "—" : `${diff >= 0 ? "+" : "−"}$${Math.abs(diff).toFixed(2)} ${diff >= 0 ? "above" : "below"}`;
+  $("diff").className = diff == null ? "" : diff >= 0 ? "UP" : "DOWN";
+
+  $("call").textContent = s.call; $("call").className = "big " + s.call;
+  $("callSub").textContent = `held ${mmss((s.now - m.openTime) / 1000)} · minute ${s.minute.toFixed(1)} of 15 · ${m.ticker}`;
+  const a = s.action;
+  $("actionVerb").textContent = a.verb === "HOLD" ? `HOLD ${a.side}` : a.verb === "EXIT" ? `EXIT ${a.side}` : "WAIT";
+  $("actionText").textContent = a.text;
+  $("actionBox").className = `action ${a.verb}${a.verb === "HOLD" && a.status !== "ON TRACK" ? " weak" : ""}`;
+
+  const conf = s.confidence;
+  $("arc").setAttribute("stroke-dasharray", `${conf == null ? 0 : ((conf - 0.5) / 0.5) * 100} 100`);
+  $("confTxt").textContent = pct(conf, 0);
+  $("confSide").textContent = s.pBlend == null ? "—" : s.pBlend >= 0.5 ? "FAVORS UP" : "FAVORS DOWN";
+  $("flip").textContent = pct(s.flipRisk, 0);
+  $("flipBar").style.width = (s.flipRisk ?? 0) * 100 + "%";
+  $("pModel").textContent = pct(s.pModel);
+  $("pMarket").textContent = pct(s.pMarket);
+  $("pBlend").textContent = pct(s.pBlend);
+  $("edge").textContent = s.edge == null ? "—" : (s.edge >= 0 ? "+" : "") + (s.edge * 100).toFixed(1) + " pts";
+  $("touch").textContent = pct(s.touch, 0);
+
+  $("yb").textContent = c(m.yesBid); $("ya").textContent = c(m.yesAsk);
+  $("nb").textContent = c(m.noBid); $("na").textContent = c(m.noAsk);
+  $("vol").textContent = num(m.volume); $("oi").textContent = num(m.openInterest); $("last").textContent = c(m.last);
+  const prog = Math.min(1, (s.now - m.openTime) / (m.closeTime - m.openTime));
+  $("prog").textContent = `${mmss((s.now - m.openTime) / 1000)} / ${mmss((m.closeTime - m.openTime) / 1000)}`;
+  $("progBar").style.width = prog * 100 + "%";
+
+  const maxQ = Math.max(1, ...s.book.yes.map((x) => x[1]), ...s.book.no.map((x) => x[1]));
+  const rows = [];
+  for (let i = 0; i < 6; i++) {
+    const y = s.book.yes[i], n = s.book.no[i];
+    const cell = (q, col) => q == null ? "<td></td>" : `<td class="depth"><i style="width:${(q / maxQ) * 100}%;background:${col}"></i>${num(q)}</td>`;
+    rows.push(`<tr><td class="UP">${y ? y[0] + "¢" : ""}</td>${cell(y?.[1], "var(--up)")}<td class="DOWN">${n ? n[0] + "¢" : ""}</td>${cell(n?.[1], "var(--down)")}</tr>`);
+  }
+  $("book").innerHTML = rows.join("");
+
+  const w = s.window;
+  if (w?.initialCall) {
+    const ic = w.initialCall;
+    const live = s.call === ic.call ? "holding" : `live read now ${s.call}`;
+    $("initial").innerHTML = `<span class="big ${ic.call}" style="font-size:28px">${ic.call}</span><br>locked ${clock(ic.at)} · minute ${ic.minute.toFixed(1)} · ${pct(ic.prob, 0)} · target ${usd(ic.strike)}${ic.lateJoin ? " · joined late" : ""} · ${live}`;
+  } else {
+    $("initial").textContent = "Waiting for the first clear read this window…";
+  }
+  $("events").innerHTML = (w?.events || []).map((e) =>
+    `<li style="border-left-color:var(--${e.status === "ON TRACK" ? "up" : e.status === "CONTESTED" ? "warn" : "down"})"><time>${clock(e.at)}</time>${e.text}</li>`).join("");
+
+  drawChart(s);
+}
+
+function drawChart(s) {
+  const cv = $("chart"), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const m = s.market;
+  if (!m || !s.spotHistory.length) return;
+  const pts = s.spotHistory.filter((p) => p.t >= m.openTime);
+  if (!pts.length) pts.push(s.spotHistory.at(-1));
+  const t0 = m.openTime, t1 = m.closeTime;
+  const sdEnd = s.sigma1m ? s.spot * s.sigma1m * Math.sqrt(s.secsLeft / 60) : 0;
+  const ys = pts.map((p) => p.p).concat([m.strike, s.spot + sdEnd, s.spot - sdEnd]).filter((v) => v != null);
+  let lo = Math.min(...ys), hi = Math.max(...ys); const pad = (hi - lo) * 0.1 || 10; lo -= pad; hi += pad;
+  const padL = 70;
+  const X = (t) => padL + ((t - t0) / (t1 - t0)) * (W - padL - 10);
+  const Y = (v) => 10 + (1 - (v - lo) / (hi - lo)) * (H - 30);
+
+  g.font = "11px monospace"; g.fillStyle = "#9b8cb8"; g.strokeStyle = "#2a1a47";
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + ((hi - lo) * i) / 4;
+    g.beginPath(); g.moveTo(padL, Y(v)); g.lineTo(W - 10, Y(v)); g.stroke();
+    g.fillText("$" + v.toFixed(0), 4, Y(v) + 4);
+  }
+  // ±1σ cone from now to close
+  const nx = X(s.now);
+  g.fillStyle = "rgba(169,112,255,.12)";
+  g.beginPath(); g.moveTo(nx, Y(s.spot)); g.lineTo(X(t1), Y(s.spot + sdEnd)); g.lineTo(X(t1), Y(s.spot - sdEnd)); g.closePath(); g.fill();
+  // target
+  if (m.strike) {
+    g.setLineDash([6, 5]); g.strokeStyle = "#ffb020"; g.beginPath(); g.moveTo(padL, Y(m.strike)); g.lineTo(W - 10, Y(m.strike)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#ffb020"; g.fillText("target", W - 56, Y(m.strike) - 4);
+  }
+  // price
+  g.strokeStyle = "#a970ff"; g.lineWidth = 2; g.beginPath();
+  pts.forEach((p, i) => (i ? g.lineTo(X(p.t), Y(p.p)) : g.moveTo(X(p.t), Y(p.p)))); g.stroke();
+  g.fillStyle = s.spot >= m.strike ? "#39e58c" : "#ff5a6e"; g.beginPath(); g.arc(nx, Y(s.spot), 4, 0, 7); g.fill();
+}
+
+tick(); setInterval(tick, 1000);
+addEventListener("resize", () => tick());
+</script>
+</body>
+</html>
