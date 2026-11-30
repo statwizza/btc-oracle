@@ -14,7 +14,20 @@
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  body { margin: 0; background: #05030c; color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  /* galaxy: nebula clouds behind a canvas starfield */
+  body::before { content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
+    background:
+      radial-gradient(ellipse 60% 45% at 18% 22%, rgba(122, 60, 255, .30), transparent 70%),
+      radial-gradient(ellipse 50% 40% at 85% 15%, rgba(40, 90, 255, .22), transparent 70%),
+      radial-gradient(ellipse 55% 50% at 75% 80%, rgba(255, 60, 170, .18), transparent 70%),
+      radial-gradient(ellipse 45% 35% at 30% 85%, rgba(0, 200, 255, .12), transparent 70%),
+      radial-gradient(ellipse 120% 30% at 50% 50%, rgba(169, 112, 255, .10), transparent 70%),
+      #05030c;
+    animation: nebula 60s ease-in-out infinite alternate; }
+  @keyframes nebula { to { filter: hue-rotate(25deg) brightness(1.15); transform: scale(1.06); } }
+  #space { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
   header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 8px; }
   header h1 { font-size: 16px; margin: 0; letter-spacing: .08em; }
   .brand { display: flex; align-items: baseline; gap: .45em; flex-wrap: wrap; font-family: "Orbitron", "Arial Black", system-ui, sans-serif; font-weight: 900; font-size: clamp(17px, 2.6vw, 24px); letter-spacing: .06em; line-height: 1.1; text-transform: uppercase; }
@@ -44,7 +57,7 @@
   .pill.bad { color: var(--down); border-color: color-mix(in srgb, var(--down) 50%, transparent); }
   .pill.demo { color: var(--warn); border-color: var(--warn); }
   main { display: grid; gap: 14px; padding: 14px 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); max-width: 1400px; margin: 0 auto; }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; min-width: 0; }
+  .card { background: rgba(22, 13, 38, .72); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 0 0 1px rgba(169,112,255,.04), 0 10px 40px rgba(0,0,0,.35); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; min-width: 0; }
   .card h2 { font: 600 11px var(--mono); letter-spacing: .15em; color: var(--accent); margin: 0 0 10px; text-transform: uppercase; }
   .row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #2a1a47; font-variant-numeric: tabular-nums; }
   .row:last-child { border-bottom: 0; }
@@ -53,7 +66,7 @@
   .UP { color: var(--up); } .DOWN { color: var(--down); } .UNDETERMINED { color: var(--warn); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
   .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
-  .tile { background: #0f0820; border: 1px solid #2a1a47; border-radius: 10px; padding: 8px; min-width: 0; }
+  .tile { background: rgba(12, 6, 26, .65); border: 1px solid #2a1a47; border-radius: 10px; padding: 8px; min-width: 0; }
   .tile small { display: block; color: var(--muted); font: 600 10px var(--mono); letter-spacing: .1em; }
   .tile b { font: 700 18px var(--mono); font-variant-numeric: tabular-nums; }
   .bar { height: 8px; background: #2a1a47; border-radius: 4px; overflow: hidden; margin: 6px 0 10px; }
@@ -125,7 +138,7 @@
   .sect::after { content: ""; flex: 1; height: 1px; background: var(--border); }
   @media (max-width: 800px) {
     .shell { grid-template-columns: 1fr; }
-    .rail { position: fixed; inset: auto 0 0 0; height: auto; z-index: 20; flex-direction: row; gap: 8px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)); border-right: 0; border-top: 1px solid var(--border); background: var(--bg); }
+    .rail { position: fixed; inset: auto 0 0 0; height: auto; z-index: 20; flex-direction: row; gap: 8px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)); border-right: 0; border-top: 1px solid var(--border); background: rgba(8, 4, 18, .9); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
     .rail .subs, .rail .mini { display: none; }
     .rail .tabBtn { flex: 1; justify-content: center; }
     body { padding-bottom: 70px; }
@@ -175,6 +188,7 @@
 </style>
 </head>
 <body>
+<canvas id="space" aria-hidden="true"></canvas>
 <header>
   <h1 class="brand"><span class="names">Stat &amp; XTR's</span><span class="bot">Market Bot</span><span class="cash" aria-label="dollar">$</span></h1>
   <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -1035,6 +1049,48 @@ function drawChart(s) {
 
 showTab(); tick(); setInterval(tick, 1000);
 addEventListener("resize", () => tick());
+</script>
+<script>
+// Starfield: twinkling stars drifting slowly, plus an occasional shooting star.
+(() => {
+  const cv = document.getElementById("space"), g = cv.getContext("2d");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const tints = ["255,255,255", "200,180,255", "170,200,255", "255,220,240"];
+  let W, H, dpr, stars = [], shoot = null, last = performance.now();
+  function size() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = Math.round(Math.min(420, (W * H) / 4200));
+    stars = Array.from({ length: n }, () => {
+      const z = Math.random();
+      return { x: Math.random() * W, y: Math.random() * H, z, r: 0.3 + z * 1.4, tw: Math.random() * 6.28, sp: 0.5 + Math.random() * 2, c: tints[(Math.random() * tints.length) | 0] };
+    });
+  }
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    g.clearRect(0, 0, W, H);
+    for (const s of stars) {
+      if (!still) { s.x -= (2 + s.z * 8) * dt; s.tw += s.sp * dt; if (s.x < -2) { s.x = W + 2; s.y = Math.random() * H; } }
+      const a = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(s.tw)) * (0.4 + s.z * 0.6);
+      g.fillStyle = `rgba(${s.c},${a})`; g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.283); g.fill();
+      if (s.r > 1.45) { g.fillStyle = `rgba(${s.c},${a * 0.15})`; g.beginPath(); g.arc(s.x, s.y, s.r * 4, 0, 6.283); g.fill(); }
+    }
+    if (!still) {
+      if (!shoot && Math.random() < dt / 7) shoot = { x: Math.random() * W * 0.8 + W * 0.2, y: Math.random() * H * 0.4, vx: -(500 + Math.random() * 300), vy: 180 + Math.random() * 120, life: 1 };
+      if (shoot) {
+        const s = shoot, tx = s.x - s.vx * 0.12, ty = s.y - s.vy * 0.12;
+        const grad = g.createLinearGradient(s.x, s.y, tx, ty);
+        grad.addColorStop(0, `rgba(255,255,255,${s.life})`); grad.addColorStop(1, "rgba(200,170,255,0)");
+        g.strokeStyle = grad; g.lineWidth = 1.6; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(tx, ty); g.stroke();
+        s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt * 0.9;
+        if (s.life <= 0 || s.x < -50 || s.y > H + 50) shoot = null;
+      }
+      requestAnimationFrame(frame);
+    }
+  }
+  addEventListener("resize", () => { size(); if (still) frame(performance.now()); });
+  size(); requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>
