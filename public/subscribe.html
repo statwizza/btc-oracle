@@ -98,6 +98,8 @@
 
   footer { padding-block: 40px 60px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); margin-top: 30px; }
 
+  .linkish { background: none; border: 0; padding: 0; color: var(--muted); font: 600 11px var(--mono); letter-spacing: .15em; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .linkish:hover { color: var(--text); }
   dialog { background: #160d26; color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 22px; width: min(440px, calc(100vw - 32px)); }
   dialog::backdrop { background: rgba(5, 3, 12, .75); }
   dialog h2 { font: 900 16px var(--display); letter-spacing: .08em; margin: 0 0 6px; }
@@ -183,9 +185,22 @@
   <footer>
     Analytics and paper trading only. Not financial advice. No results are guaranteed, and past performance doesn't predict future results. 18+.
     Kalshi is a trademark of its owner; this bot is not affiliated with Kalshi or Coinbase.
+    <div style="margin-top:14px"><button class="linkish" type="button" id="ownerLink" hidden>OWNER LOGIN</button></div>
   </footer>
 </div>
 
+<dialog id="ownerDlg" aria-labelledby="ownerTitle">
+  <form method="post" action="/auth/owner">
+    <h2 id="ownerTitle">Owner login</h2>
+    <p class="note">For the bot's owners. Unlocks everything on this device for 30 days.</p>
+    <label for="ownerPw" class="note">Password</label>
+    <input id="ownerPw" name="password" type="password" required autocomplete="current-password">
+    <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+      <button class="btn go" type="submit">LOG IN</button>
+      <button class="btn" type="button" id="ownerCancel">CANCEL</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="keyDlg" aria-labelledby="keyTitle">
   <form method="post" action="/auth/key">
     <h2 id="keyTitle">Enter your access key</h2>
@@ -208,11 +223,14 @@ const perDay = (p) => (p.amount != null && p.interval ? p.amount / (DAYS[p.inter
 
 document.addEventListener("click", (e) => { if (e.target.closest("[data-keydlg]")) { $("keyDlg").showModal(); $("keyInput").focus(); } });
 $("keyCancel").addEventListener("click", () => $("keyDlg").close());
+$("ownerLink").addEventListener("click", () => { $("ownerDlg").showModal(); $("ownerPw").focus(); });
+$("ownerCancel").addEventListener("click", () => $("ownerDlg").close());
 
 async function loadPlans() {
   let me = null;
   try { me = await (await fetch("/api/me", { cache: "no-store" })).json(); } catch {}
   if (me && me.paid) { location.replace("/"); return; } // already subscribed (or billing off)
+  if (me?.ownerLogin) $("ownerLink").hidden = false;
   const ps = me?.plans || [];
   if (!ps.length) { $("planGrid").innerHTML = '<p class="loading">Plans are being set up. Check back soon.</p>'; return; }
   const worst = Math.max(...ps.map(perDay).filter((v) => v != null));

@@ -67,6 +67,7 @@ a cancelled subscription locks again on its own. No database or webhook is neede
 | `STRIPE_PRICE_MONTHLY` | Price ID of a monthly recurring price (`STRIPE_PRICE_ID` also works) |
 | `STRIPE_PRICE_YEARLY` | Price ID of a yearly recurring price |
 | `APP_URL` | Optional. Public address, e.g. `https://btc-oracle.onrender.com` |
+| `OWNER_PASSWORD` | Optional. Shows an OWNER LOGIN link on the subscription page; the password unlocks everything for 30 days on that device. Changing it signs owners out. |
 | `SESSION_SECRET` | Optional but recommended. Any long random text; signs access keys. Changing it invalidates all keys. |
 
 Turn on the customer portal once: Stripe → Settings → Billing → Customer portal → Save.

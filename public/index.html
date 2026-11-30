@@ -980,6 +980,7 @@ async function loadMe() {
   try { ME = await (await fetch("/api/me", { cache: "no-store" })).json(); } catch {}
   const box = $("proBox");
   if (!ME.billing) { box.innerHTML = ""; }
+  else if (ME.owner) box.innerHTML = `<span class="pill pro">OWNER</span><a class="btn" href="/logout">LOG OUT</a>`;
   else if (ME.paid) box.innerHTML = `<span class="pill pro">PRO ✓</span><a class="btn" href="/billing">MANAGE</a>`;
   else box.innerHTML = `<a class="btn proBtn" href="/subscribe">GET PRO${priceLabel()}</a><button class="btn" type="button" data-keydlg>I HAVE A KEY</button>`;
   applyLock();

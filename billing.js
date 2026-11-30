@@ -25,6 +25,10 @@ const APP_URL = (process.env.APP_URL || "").replace(/\/$/, "");
 const enabled = Boolean(KEY && PLANS.length);
 const SECRET = process.env.SESSION_SECRET || crypto.createHash("sha256").update("btc-oracle:" + (KEY || "dev")).digest("hex");
 const COOKIE = "pro_key";
+const OWNER_COOKIE = "owner";
+const OWNER_PASSWORD = process.env.OWNER_PASSWORD || "";
+const OWNER_DAYS = 30;
+const ownerTries = new Map(); // ip -> { n, since }  (brute-force limit)
 const ACTIVE = new Set(["active", "trialing", "past_due"]); // past_due = grace while Stripe retries the card
 const CACHE_MS = 5 * 60 * 1000;
 
@@ -84,8 +88,32 @@ function setKeyCookie(req, res, key) {
 }
 
 // Who is asking? { billing, paid, customer }
+// Owner sessions: "<expiry>.<signature>". The signature covers a hash of the
+// password, so changing OWNER_PASSWORD signs every owner out.
+const pwTag = () => crypto.createHash("sha256").update("owner-pw:" + OWNER_PASSWORD).digest("hex");
+const makeOwner = (exp) => `${exp}.${mac(`owner:${exp}:${pwTag()}`)}`;
+function isOwner(req) {
+  if (!OWNER_PASSWORD) return false;
+  const [exp, sig] = String(cookies(req)[OWNER_COOKIE] || "").split(".");
+  if (!exp || !sig || Number(exp) < Date.now()) return false;
+  const want = makeOwner(exp).split(".")[1];
+  return sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want));
+}
+function passwordMatches(given) {
+  const a = crypto.createHash("sha256").update(String(given)).digest();
+  const b = crypto.createHash("sha256").update(OWNER_PASSWORD).digest();
+  return OWNER_PASSWORD.length > 0 && crypto.timingSafeEqual(a, b);
+}
+function tooManyTries(req) {
+  const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+  const t = ownerTries.get(ip);
+  if (t && Date.now() - t.since > 15 * 60 * 1000) ownerTries.delete(ip);
+  return { ip, blocked: (ownerTries.get(ip)?.n || 0) >= 5 };
+}
+
 async function user(req) {
   if (!enabled) return { billing: false, paid: true, customer: null };
+  if (isOwner(req)) return { billing: true, paid: true, customer: null, owner: true };
   const customer = readKey(cookies(req)[COOKIE]);
   if (!customer) return { billing: true, paid: false, customer: null };
   return { billing: true, paid: await isActive(customer), customer };
@@ -156,12 +184,12 @@ function readForm(req) {
 // Returns true when it handled the request.
 async function handle(req, res, url) {
   const p = url.pathname;
-  if (!["/subscribe", "/auth/success", "/auth/key", "/billing", "/logout", "/api/me"].includes(p)) return false;
+  if (!["/subscribe", "/auth/success", "/auth/key", "/auth/owner", "/billing", "/logout", "/api/me"].includes(p)) return false;
 
   if (p === "/api/me") {
     const u = await user(req);
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ billing: u.billing, paid: u.paid, signedIn: Boolean(u.customer), plans: await plans() }));
+    res.end(JSON.stringify({ billing: u.billing, paid: u.paid, signedIn: Boolean(u.customer), owner: Boolean(u.owner), ownerLogin: Boolean(OWNER_PASSWORD), plans: await plans() }));
     return true;
   }
   if (!enabled) { res.writeHead(303, { Location: "/" }); res.end(); return true; }
@@ -217,8 +245,26 @@ async function handle(req, res, url) {
       return true;
     }
 
+    if (p === "/auth/owner" && req.method === "POST") {
+      const { ip, blocked } = tooManyTries(req);
+      if (blocked) { page(res, "Owner login", '<h1>Too many tries</h1><p>Wait 15 minutes and try again.</p><a class="btn" href="/">BACK</a>', 429); return true; }
+      const pw = (await readForm(req)).get("password") || "";
+      if (!passwordMatches(pw)) {
+        const t = ownerTries.get(ip) || { n: 0, since: Date.now() };
+        t.n++; ownerTries.set(ip, t);
+        page(res, "Owner login", `<h1>Wrong password</h1><p>${OWNER_PASSWORD ? `${Math.max(0, 5 - t.n)} tries left before a 15-minute wait.` : "Owner login isn't set up. Add OWNER_PASSWORD in Render."}</p><a class="btn" href="/">BACK</a>`, 401);
+        return true;
+      }
+      ownerTries.delete(ip);
+      const exp = Date.now() + OWNER_DAYS * 86400000;
+      const secure = origin(req).startsWith("https") ? "; Secure" : "";
+      res.writeHead(303, { Location: "/", "Set-Cookie": `${OWNER_COOKIE}=${makeOwner(exp)}; Path=/; Max-Age=${OWNER_DAYS * 86400}; HttpOnly; SameSite=Lax${secure}` });
+      res.end();
+      return true;
+    }
+
     if (p === "/logout") {
-      res.writeHead(303, { Location: "/", "Set-Cookie": `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax` });
+      res.writeHead(303, { Location: "/", "Set-Cookie": [`${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${OWNER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`] });
       res.end();
       return true;
     }
