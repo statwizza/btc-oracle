@@ -11,6 +11,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const billing = require("./billing");
+const discord = require("./discord");
 
 const env = (k, d) => (process.env[k] != null && process.env[k] !== "" ? Number(process.env[k]) : d);
 const PORT = env("PORT", 3000);
@@ -26,6 +27,8 @@ const KEEP_ROUNDS = 96; // 24 hours of 15-minute rounds
 const ROUND_MS = env("ROUND_SECS", 900) * 1000; // demo only
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data", "state.json");
 const KALSHI = "https://api.elections.kalshi.com/trade-api/v2";
+// Discord posting (see discord.js). Off in demo mode unless asked, so fake data never reaches real channels.
+const POST = discord.enabled && (!DEMO || process.env.DISCORD_IN_DEMO === "1");
 const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD";
 
 // Settings the learner may move, one grid step per settled round.
@@ -55,6 +58,7 @@ const state = {
   params: { ...DEFAULT_PARAMS },
   learn: { history: [], leaderboard: [], status: "", calib: null },
   startedAt: Date.now(),
+  lastRecap: null, // date key of the last Discord daily recap
   errors: {},
   latency: {},
   view: null,
@@ -182,6 +186,13 @@ function recordResult(ticker, result, closeTime) {
     state.ledger.splice(500);
   }
   learn(ticker);
+  if (POST) {
+    const wins = state.scored.filter((x) => x.win).length;
+    discord.result({
+      ticker, closeTime, result: dir, call: r.initialCall?.call ?? null, exited: Boolean(r.st.exitAt), trade: r.trade,
+      record: { wins, losses: state.scored.length - wins }, paperTotal: state.ledger.reduce((a, x) => a + x.pnl, 0),
+    });
+  }
   save();
 }
 
@@ -260,7 +271,7 @@ function save() {
     fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
     const rounds = Object.values(state.rounds).filter((r) => r.result);
     const data = {
-      v: 1, params: state.params, learn: { history: state.learn.history },
+      v: 1, params: state.params, learn: { history: state.learn.history }, lastRecap: state.lastRecap,
       outcomes: state.outcomes, scored: state.scored, ledger: state.ledger, rounds,
     };
     fs.writeFileSync(DATA_FILE + ".tmp", JSON.stringify(data));
@@ -275,6 +286,7 @@ function load() {
     const d = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
     Object.assign(state.params, d.params || {});
     state.learn.history = d.learn?.history || [];
+    state.lastRecap = d.lastRecap || null;
     state.outcomes = d.outcomes || [];
     state.scored = d.scored || [];
     state.ledger = d.ledger || [];
@@ -349,8 +361,11 @@ function markSeen(id) {
 function addWhale(w) {
   state.whales.unshift(w);
   state.whales.splice(80);
-  const r = state.market && state.rounds[state.market.ticker];
+  const m = state.market, r = m && state.rounds[m.ticker];
   if (r && w.t >= r.openTime) { r.whales.push(w); r.whales.splice(0, Math.max(0, r.whales.length - 60)); }
+  if (POST && (w.src === "btc" || (m && w.ticker === m.ticker))) {
+    discord.whale(w, m ? { strike: m.strike, spot: state.spot, secsLeft: Math.max(0, (m.closeTime - Date.now()) / 1000), flow: r?.flow } : null);
+  }
 }
 function kalshiTrade(tr) {
   const count = Number(tr.count ?? tr.count_fp ?? 0);
@@ -457,6 +472,11 @@ function step() {
   const minute = (now - m.openTime) / 60000;
   if (!hadSide && r.st.side) {
     r.initialCall = { call: r.st.side, at: now, minute, prob: Math.max(pBlend, 1 - pBlend), strike: m.strike, lateJoin: minute > 1, entryPrice: r.st.entryPrice };
+    if (POST) discord.call({ ticker: m.ticker, side: r.st.side, prob: r.initialCall.prob, strike: m.strike, spot: state.spot, secsLeft: secs, minute, entryPrice: r.st.entryPrice, at: now });
+  }
+  if (r.st.exitAt && !r.exitPosted) {
+    r.exitPosted = true;
+    if (POST) discord.exit({ side: r.st.side, strike: m.strike, spot: state.spot, secsLeft: secs, exitPrice: r.st.exitPrice, at: r.st.exitAt });
   }
 
   let action = { verb: "WAIT", side: null, status: null, sideProb: null, text: `No clear read yet this window. Waiting for the blend to reach ${(prm.entry * 100).toFixed(0)}% either way.` };
@@ -546,9 +566,17 @@ load();
 if (DEMO) {
   demoTick(); step();
   setInterval(() => { demoTick(); step(); }, 1000);
+  if (POST) setInterval(() => {
+    const key = discord.recapIfDue(Date.now(), state.lastRecap, state.ledger, state.scored, state.whales);
+    if (key) state.lastRecap = key;
+  }, 60000);
 } else {
   pollSpot(); pollCandles(); pollStats(); pollKalshi(); pollSettled(); pollCoinbaseTrades();
   setInterval(step, 1000); // the bot keeps running with no page open
+  if (POST) setInterval(() => {
+    const key = discord.recapIfDue(Date.now(), state.lastRecap, state.ledger, state.scored, state.whales);
+    if (key) { state.lastRecap = key; save(); }
+  }, 60000);
   setInterval(pollSpot, 1500);
   setInterval(pollKalshi, 3000);
   setInterval(pollKalshiTrades, 3000);
@@ -599,4 +627,8 @@ http.createServer(async (req, res) => {
   // Unknown page (old or mistyped link): send people to the front page instead of a dead end.
   if (req.method === "GET" && !url.pathname.startsWith("/api/")) { res.writeHead(302, { Location: "/" }); return res.end(); }
   res.writeHead(404); res.end("not found");
-}).listen(PORT, () => console.log(`Dashboard on http://localhost:${PORT}${DEMO ? "  (DEMO data)" : ""}${billing.enabled ? "  (Stripe billing ON)" : "  (billing off: everything free)"}`));
+}).listen(PORT, () => {
+  if (POST && process.env.DISCORD_TEST === "1") discord.hello();
+  if (discord.enabled) console.log("Discord posting:", POST ? JSON.stringify(discord.hooks) : "off in demo mode (set DISCORD_IN_DEMO=1 to allow)");
+  console.log(`Dashboard on http://localhost:${PORT}${DEMO ? "  (DEMO data)" : ""}${billing.enabled ? "  (Stripe billing ON)" : "  (billing off: everything free)"}`);
+});

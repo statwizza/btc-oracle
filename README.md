@@ -72,6 +72,26 @@ a cancelled subscription locks again on its own. No database or webhook is neede
 
 Turn on the customer portal once: Stripe → Settings → Billing → Customer portal → Save.
 
+## Discord auto-posting
+
+Make a webhook for each channel (Edit Channel → Integrations → Webhooks → New Webhook →
+Copy Webhook URL) and add it in Render. Any you leave out are skipped.
+
+| Variable | Posts |
+|---|---|
+| `DISCORD_WHALE_WEBHOOK` | Whales to `#whale-alerts` |
+| `DISCORD_CALLS_WEBHOOK` | New calls and EXITs to `#live-calls` |
+| `DISCORD_RESULTS_WEBHOOK` | Each settled round to `#results` |
+| `DISCORD_RECAP_WEBHOOK` | Daily recap to `#daily-recap` (defaults to the results channel) |
+| `DISCORD_MIN_WHALE_USD` | Smallest Kalshi whale to post (default `500`) |
+| `DISCORD_MIN_BTC` | Smallest BTC whale to post, in BTC (default `2`) |
+| `DISCORD_RECAP_HOUR_UTC` | Hour (UTC) for the daily recap (default `0`) |
+| `DISCORD_SITE_URL` | Link shown in posts (defaults to `APP_URL`) |
+| `DISCORD_TEST` | Set to `1` once to post a "Connected" message in each channel on startup |
+
+Posts are batched and spaced to stay under Discord's rate limits. Demo mode never posts
+unless `DISCORD_IN_DEMO=1`.
+
 ## How it learns
 
 After each settled round it replays the last (up to) 50 recorded rounds with 125
