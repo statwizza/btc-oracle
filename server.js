@@ -452,6 +452,47 @@ function demoTick() {
   state.latency = { kalshi: 0, coinbase: 0 };
 }
 
+// ---------------------------------------------------------------- scalp meter
+// Scores whether *conditions* suit quick in-and-out trades on the YES/NO contract.
+// It says nothing about which way to trade or whether a trade will profit.
+function scalpConditions(r, m, secs, now) {
+  if (!validPrice(m.yesBid) || !validPrice(m.yesAsk)) return null;
+  const spread = m.yesAsk - m.yesBid;
+  const mid = (m.yesAsk + m.yesBid) / 2;
+  const top = (side) => (state.book[side] || []).slice(0, 3).reduce((a, x) => a + x[1], 0);
+  const depth = Math.min(top("yes"), top("no"));
+  const mids = r.ticks.filter((k) => k[0] >= now - 120000 && validPrice(k[4]) && validPrice(k[5])).map((k) => [k[0], (k[4] + k[5]) / 2]);
+  const range = mids.length ? Math.max(...mids.map((x) => x[1])) - Math.min(...mids.map((x) => x[1])) : 0;
+  const ago = mids.find((x) => x[0] >= now - 30000);
+  const momentum = ago ? mid - ago[1] : 0;
+  const p = mid / 100;
+  const feeRound = 2 * 0.07 * p * (1 - p) * 100; // Kalshi taker fee in and out, cents per contract
+  const cost = spread + feeRound; // what a round trip costs before any profit
+  const warm = mids.length >= 60;
+
+  const f = [];
+  const add = (key, label, score, value, note) => f.push({ key, label, score, value, note, level: score >= 0.7 ? "good" : score >= 0.4 ? "ok" : "bad" });
+  add("spread", "Spread", spread <= 1 ? 1 : spread <= 2 ? 0.8 : spread <= 3 ? 0.5 : spread <= 5 ? 0.2 : 0, `${spread}¢`,
+    spread <= 2 ? "tight, cheap to get in and out" : spread <= 3 ? "a bit wide" : "wide, you start well behind");
+  add("depth", "Liquidity", depth >= 5000 ? 1 : depth >= 2000 ? 0.7 : depth >= 500 ? 0.4 : 0.1, `${depth.toLocaleString("en-US")}`,
+    depth >= 2000 ? "deep book near the best prices" : depth >= 500 ? "thin, size in small" : "very thin, exits may slip");
+  add("move", "Movement vs costs", !warm ? 0.3 : range >= 2 * cost ? 1 : range >= cost ? 0.6 : range >= 0.5 * cost ? 0.3 : 0,
+    `${range.toFixed(1)}¢ vs ${cost.toFixed(1)}¢`, !warm ? "warming up, needs 1 minute of data" : range >= 2 * cost ? "moving well beyond round-trip costs" : range >= cost ? "barely covers costs" : "not moving enough to beat costs");
+  add("time", "Time left", secs < 120 ? 0 : secs < 180 ? 0.4 : secs > 840 ? 0.5 : 1, `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`,
+    secs < 120 ? "final 2 minutes: prices jump and dry up" : secs < 180 ? "getting late" : secs > 840 ? "round just opened, still settling" : "good window");
+  add("zone", "Price zone", mid >= 20 && mid <= 80 ? 1 : mid >= 10 && mid <= 90 ? 0.5 : 0, `${mid.toFixed(0)}¢`,
+    mid >= 20 && mid <= 80 ? "room to move both ways" : "near the edge, little room left");
+
+  const W = { spread: 0.25, depth: 0.2, move: 0.3, time: 0.15, zone: 0.1 };
+  let score = Math.round(100 * f.reduce((a, x) => a + W[x.key] * x.score, 0));
+  if (secs < 120) score = Math.min(score, 25);
+  const verdict = score >= 70 ? "GOOD" : score >= 45 ? "OK" : "POOR";
+  return {
+    score, verdict, factors: f, spread, depth, range: r2(range), cost: r2(cost), momentum: r2(momentum),
+    headline: verdict === "GOOD" ? "Good conditions to scalp" : verdict === "OK" ? "Okay, be picky" : "Poor conditions, sit out",
+  };
+}
+
 // ---------------------------------------------------------------- the bot, once per second
 function step() {
   const now = Date.now();
@@ -513,6 +554,7 @@ function step() {
     touch: touchProb(state.spot, m.strike, secs, state.sigma1m),
     window: { initialCall: r.initialCall, events: r.events, flow: r.flow, openTrade: r.st.side ? { side: r.st.side, entryPrice: r.st.entryPrice, exitPrice: r.st.exitPrice, exited: Boolean(r.st.exitAt) } : null },
     roundParams: prm,
+    scalp: scalpConditions(r, m, secs, now),
   });
 }
 

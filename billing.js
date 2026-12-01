@@ -179,6 +179,7 @@ function redact(v) {
     paper: { stake: v.paper.stake, total: null, trades: 0, wins: 0, equity: [], ledger: [], best: 0, worst: 0 },
     learn: { status: "", history: [], leaderboard: [], calib: null, enabled: v.learn.enabled, minRounds: v.learn.minRounds },
     window: v.window ? { initialCall: v.window.initialCall, events: [], flow: { up: 0, down: 0 }, openTrade: null } : v.window,
+    scalp: null,
   };
 }
 
