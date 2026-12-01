@@ -123,7 +123,7 @@ function advance(st, p, t, prm, prices) {
 }
 
 // Kalshi taker fee: ceil(0.07 * contracts * P * (1-P)) to the cent.
-const fee = (contracts, cents) => Math.ceil(0.07 * contracts * (cents / 100) * (1 - cents / 100) * 100) / 100;
+const fee = (contracts, cents) => Math.ceil(0.07 * contracts * (cents / 100) * (1 - cents / 100) * 100 - 1e-9) / 100; // -1e-9 guards float error
 
 function tradeResult(st, result) {
   if (!st.side || !st.entryPrice) return null;
@@ -169,7 +169,7 @@ function recordResult(ticker, result, closeTime) {
   if (state.outcomes.some((o) => o.ticker === ticker)) return;
   const dir = result === "yes" ? "UP" : "DOWN";
   state.outcomes.unshift({ ticker, result: dir, closeTime });
-  state.outcomes.sort((a, b) => b.closeTime - a.closeTime).splice(24);
+  state.outcomes.sort((a, b) => b.closeTime - a.closeTime).splice(96); // 24h, so paper trades can still settle
 
   const r = state.rounds[ticker];
   if (!r) return;
@@ -631,6 +631,7 @@ if (DEMO) {
 
 const html = path.join(__dirname, "public", "index.html");
 const subscribeHtml = path.join(__dirname, "public", "subscribe.html");
+const paperHtml = path.join(__dirname, "public", "paper.html");
 const FREE_PREVIEW = process.env.FREE_PREVIEW === "1";
 const PUBLIC_MIN_ROUNDS = env("PUBLIC_MIN_ROUNDS", 100); // scored rounds before the sales page shows the record
 const sendFile = (res, file) => { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); fs.createReadStream(file).pipe(res); };
@@ -671,6 +672,16 @@ http.createServer(async (req, res) => {
     return sendFile(res, u.paid ? html : subscribeHtml);
   }
   if (url.pathname === "/subscribe.html") return sendFile(res, subscribeHtml);
+  // Free paper trading: public page + market-only data (no bot signals).
+  if (url.pathname === "/paper") return sendFile(res, paperHtml);
+  if (url.pathname === "/api/market") {
+    const m = state.market;
+    return json(res, {
+      now: Date.now(), demo: DEMO, spot: state.spot,
+      market: m && { ticker: m.ticker, strike: m.strike, openTime: m.openTime, closeTime: m.closeTime, yesBid: m.yesBid, yesAsk: m.yesAsk, noBid: m.noBid, noAsk: m.noAsk, last: m.last },
+      outcomes: state.outcomes.slice(0, 96).map((o) => ({ ticker: o.ticker, result: o.result, closeTime: o.closeTime })),
+    });
+  }
   if (url.pathname === "/preview" && FREE_PREVIEW) return sendFile(res, html);
   // Unknown page (old or mistyped link): send people to the front page instead of a dead end.
   if (req.method === "GET" && !url.pathname.startsWith("/api/")) { res.writeHead(302, { Location: "/" }); return res.end(); }

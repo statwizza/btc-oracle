@@ -42,6 +42,15 @@ Settings (environment variables):
 - **Touch odds**: chance price crosses the target at least once before close.
 - **Initial call**: the first UP/DOWN read in each window, locked. The feed logs every change after that.
 
+## Free paper trading
+
+`/paper` (also the **PAPER** tab in the bot) lets anyone practice on the live round with
+$1,000 of pretend money: buy YES/NO at the real ask, sell at the real bid, Kalshi's taker fee
+included, settled at $1 per winning contract from the official result. No login: the account
+lives in the visitor's browser (localStorage). It includes seven short lessons and live coaching
+tips. It only uses `/api/market` (prices and results), never the bot's signals, so it stays
+free even when billing is on.
+
 ## Selling access with Stripe
 
 Billing is off until `STRIPE_SECRET_KEY` and at least one plan price are set; until then

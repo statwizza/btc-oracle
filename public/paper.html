@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Trading · Stat &amp; XTR's Market Bot</title>
+<meta name="description" content="Practice trading Kalshi's 15-minute Bitcoin markets with $1,000 of pretend money. Real prices, no login.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;900&display=swap">
+<style>
+  :root {
+    --bg: #05030c; --panel: rgba(22, 13, 38, .74); --tile: rgba(12, 6, 26, .65); --border: #3a2363; --line: #2a1a47;
+    --text: #ece6f7; --muted: #a497c0; --up: #39e58c; --down: #ff5a6e; --warn: #ffb020; --accent: #a970ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --display: "Orbitron", "Arial Black", system-ui, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; color: var(--text); font: 14px/1.45 system-ui, sans-serif;
+    background: radial-gradient(ellipse 60% 45% at 18% 22%, rgba(122,60,255,.28), transparent 70%), radial-gradient(ellipse 55% 50% at 80% 80%, rgba(255,60,170,.16), transparent 70%), var(--bg); background-attachment: fixed; min-height: 100vh; }
+  body.embed { background: transparent; }
+  .wrap { max-width: 1300px; margin: 0 auto; padding: 14px max(16px, env(safe-area-inset-right, 0px)) 40px max(16px, env(safe-area-inset-left, 0px)); }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 14px; }
+  body.embed header { display: none; }
+  .brand { font: 900 clamp(15px, 2.2vw, 20px) var(--display); letter-spacing: .06em; text-transform: uppercase; margin: 0; }
+  .brand span { background: linear-gradient(90deg, #c9a6ff, var(--accent) 45%, var(--warn)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; min-width: 0; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .wide { grid-column: 1 / -1; }
+  h2 { font: 600 11px var(--mono); letter-spacing: .15em; color: var(--accent); margin: 0 0 10px; text-transform: uppercase; }
+  .note { color: var(--muted); font-size: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .tile { background: var(--tile); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+  .tile small { display: block; font: 600 10px var(--mono); letter-spacing: .12em; color: var(--muted); }
+  .tile b { font: 700 20px var(--mono); font-variant-numeric: tabular-nums; }
+  .pos { color: var(--up); } .neg { color: var(--down); } .UP { color: var(--up); } .DOWN { color: var(--down); }
+  .btn { font: 700 12px var(--mono); letter-spacing: .08em; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); background: transparent; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+  .btn:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .btn:focus-visible, .buy:focus-visible, input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .btn:disabled, .buy:disabled { opacity: .4; cursor: not-allowed; }
+  .row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-variant-numeric: tabular-nums; }
+  .row:last-child { border-bottom: 0; } .row span:first-child { color: var(--muted); }
+
+  .buys { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+  .buy { border-radius: 14px; padding: 14px 10px; cursor: pointer; border: 2px solid; background: transparent; color: var(--text); text-align: center; font-family: var(--mono); }
+  .buy small { display: block; font-size: 11px; letter-spacing: .12em; opacity: .85; }
+  .buy b { display: block; font-size: 26px; }
+  .buy.yes { border-color: var(--up); background: color-mix(in srgb, var(--up) 10%, transparent); } .buy.yes b { color: var(--up); }
+  .buy.no { border-color: var(--down); background: color-mix(in srgb, var(--down) 10%, transparent); } .buy.no b { color: var(--down); }
+  .buy:not(:disabled):hover { filter: brightness(1.2); }
+  .qty { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .qty input { width: 90px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: #0f0820; color: var(--text); font: 15px var(--mono); }
+  .qty .btn { padding: 6px 10px; }
+  .preview { margin-top: 10px; font: 12px var(--mono); color: var(--muted); min-height: 2.8em; }
+  .toast { margin-top: 8px; font: 13px var(--mono); min-height: 1.4em; }
+  .clock { font: 800 28px var(--mono); }
+  .clock.final { color: var(--down); }
+
+  .coach { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  .coach li { padding: 8px 10px; border-radius: 10px; background: var(--tile); border-left: 3px solid var(--accent); font-size: 13px; }
+  .coach li.good { border-left-color: var(--up); } .coach li.warn { border-left-color: var(--warn); } .coach li.bad { border-left-color: var(--down); }
+  .lessons { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; align-items: start; }
+  .lessons details.lesson { margin-bottom: 0; }
+  details.lesson { border: 1px solid var(--line); border-radius: 10px; background: var(--tile); padding: 10px 12px; margin-bottom: 8px; }
+  details.lesson summary { cursor: pointer; font-weight: 650; }
+  details.lesson p { margin: 8px 0 2px; color: var(--muted); }
+  details.lesson p b { color: var(--text); }
+
+  .tbl { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font: 12px var(--mono); font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 8px; text-align: right; white-space: nowrap; border-bottom: 1px dashed var(--line); }
+  th { color: var(--muted); font-size: 10px; letter-spacing: .1em; }
+  th:first-child, td:first-child { text-align: left; }
+  canvas { width: 100%; height: 160px; display: block; }
+  .reset.armed { border-color: var(--down); color: var(--down); }
+  footer { margin-top: 16px; }
+  @media (max-width: 420px) { .buy b { font-size: 22px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="brand"><span>Stat &amp; XTR's</span> Paper Trading</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/">OPEN THE BOT</a></div>
+  </header>
+
+  <div class="grid">
+    <section class="card wide">
+      <h2>Your practice account · pretend money, real prices</h2>
+      <div class="kpis">
+        <div class="tile"><small>CASH</small><b id="kCash">—</b></div>
+        <div class="tile"><small>OPEN POSITIONS</small><b id="kOpen">—</b></div>
+        <div class="tile"><small>ACCOUNT VALUE</small><b id="kValue">—</b></div>
+        <div class="tile"><small>TOTAL P&amp;L</small><b id="kPnl">—</b></div>
+        <div class="tile"><small>ROUNDS TRADED</small><b id="kRounds">—</b></div>
+        <div class="tile"><small>WIN RATE</small><b id="kWin">—</b></div>
+      </div>
+      <p class="note" style="margin:10px 0 0">Starts at $1,000. Saved only in this browser, so there's nothing to sign up for. Prices, fees and results come from Kalshi's live 15-minute Bitcoin market.</p>
+    </section>
+
+    <section class="card">
+      <h2>Trade this round</h2>
+      <div class="note" id="tRound">Loading the live market…</div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:8px;flex-wrap:wrap">
+        <div><div class="note">Will BTC finish above</div><b id="tStrike" style="font:800 20px var(--mono)">—</b></div>
+        <div><div class="note">BTC now</div><b id="tSpot" style="font:800 20px var(--mono)">—</b></div>
+        <div style="text-align:right"><div class="note">Closes in</div><span class="clock" id="tLeft">—</span></div>
+      </div>
+      <div class="buys">
+        <button class="buy yes" type="button" id="buyYes" disabled><small>BUY YES · BTC ENDS ABOVE</small><b id="yesAsk">—</b></button>
+        <button class="buy no" type="button" id="buyNo" disabled><small>BUY NO · BTC ENDS BELOW</small><b id="noAsk">—</b></button>
+      </div>
+      <div class="qty">
+        <label class="note" for="qty">Contracts</label>
+        <input id="qty" type="number" min="1" step="1" value="10" inputmode="numeric">
+        <button class="btn" type="button" data-q="1">1</button>
+        <button class="btn" type="button" data-q="10">10</button>
+        <button class="btn" type="button" data-q="50">50</button>
+        <button class="btn" type="button" data-q="max">MAX</button>
+      </div>
+      <div class="preview" id="preview">—</div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card">
+      <h2>Your position this round</h2>
+      <div id="posNone" class="note">No position yet. Pick YES or NO on the left.</div>
+      <div id="posBox" hidden>
+        <div class="row"><span>Holding</span><b id="pHold">—</b></div>
+        <div class="row"><span>Average price</span><b id="pAvg">—</b></div>
+        <div class="row"><span>Cost (with fees)</span><b id="pCost">—</b></div>
+        <div class="row"><span>Sell now for</span><b id="pNow">—</b></div>
+        <div class="row"><span>Unrealized P&amp;L</span><b id="pUnreal">—</b></div>
+        <div class="row"><span>If it wins at the close</span><b id="pWin">—</b></div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn" type="button" id="sellQty">SELL CONTRACTS</button>
+          <button class="btn" type="button" id="sellAll">SELL ALL</button>
+        </div>
+      </div>
+      <h2 style="margin-top:16px">Waiting for results</h2>
+      <div id="pending" class="note">Nothing waiting. Positions you hold to the close settle here when Kalshi posts the result.</div>
+    </section>
+
+    <section class="card">
+      <h2>Coach · live tips for this moment</h2>
+      <ul class="coach" id="coach"><li>Loading…</li></ul>
+    </section>
+
+    <section class="card wide">
+      <h2>Learn the basics</h2>
+      <div class="lessons">
+      <details class="lesson" open><summary>1. What am I buying?</summary>
+        <p>Each round asks one question: <b>will Bitcoin finish above the target price</b> when the 15 minutes end? <b>YES</b> pays $1 per contract if it does, <b>NO</b> pays $1 if it doesn't. The losing side pays $0.</p></details>
+      <details class="lesson"><summary>2. Price = the crowd's odds</summary>
+        <p>A YES price of <b>62¢</b> means traders think there's about a <b>62% chance</b> BTC finishes above. Buy YES at 62¢ and win: you get $1, a 38¢ profit. Lose: you lose the 62¢.</p></details>
+      <details class="lesson"><summary>3. The spread costs you right away</summary>
+        <p>You <b>buy at the ask</b> and <b>sell at the bid</b>. If YES is 60¢ bid / 62¢ ask and you buy then sell straight away, you lose 2¢ per contract. Wide spreads make quick trades expensive.</p></details>
+      <details class="lesson"><summary>4. Fees</summary>
+        <p>Kalshi charges a small fee on each trade, highest when the price is near 50¢ (about 1.75¢ per contract) and smaller near 0¢ or 100¢. This simulator charges it too, so your results are realistic.</p></details>
+      <details class="lesson"><summary>5. Holding vs. selling early</summary>
+        <p>You can <b>hold to the close</b> and get $1 or $0, or <b>sell early</b> at the bid to lock in a gain or cut a loss. Prices swing hard in the last two minutes, and buyers can disappear.</p></details>
+      <details class="lesson"><summary>6. Size and risk</summary>
+        <p>Any single round can go to $0. Practice <b>risking a small slice</b> of your balance per round (for example 2–5%) and see how it changes your results over many rounds.</p></details>
+      <details class="lesson"><summary>7. Judge yourself over many rounds</summary>
+        <p>One round is mostly luck. Look at your <b>win rate and total P&amp;L after 30+ rounds</b>. Short-term Bitcoin moves are close to random, so a steady small edge is hard; this is the place to find out safely.</p></details>
+      </div>
+    </section>
+
+    <section class="card wide">
+      <h2>Account value over time</h2>
+      <canvas id="eq"></canvas>
+      <div class="note" id="eqNote">Your chart starts after your first sold or settled trade.</div>
+    </section>
+
+    <section class="card wide">
+      <h2>Trade history</h2>
+      <div class="tbl"><table>
+        <thead><tr><th>TIME</th><th>ROUND</th><th>ACTION</th><th>CONTRACTS</th><th>PRICE</th><th>FEE</th><th>CASH Δ</th><th>P&amp;L</th></tr></thead>
+        <tbody id="hist"><tr><td colspan="8" class="note">No trades yet.</td></tr></tbody>
+      </table></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap">
+        <span class="note">Practice only. No real money, no orders sent. Not financial advice.</span>
+        <button class="btn reset" type="button" id="reset">RESET TO $1,000</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+if (new URLSearchParams(location.search).get("embed") === "1") document.body.classList.add("embed");
+const START = 1000, KEY = "paper_v1";
+const money = (v, sign) => (v == null || isNaN(v) ? "—" : (sign && v > 0 ? "+" : v < 0 ? "−" : "") + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const cls = (v) => (v > 0.004 ? "pos" : v < -0.004 ? "neg" : "");
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const roundName = (t) => t.split("-").slice(-2).join("-");
+// Kalshi taker fee: ceil(0.07 × contracts × P × (1−P)) to the cent
+const fee = (n, c) => Math.ceil(0.07 * n * (c / 100) * (1 - c / 100) * 100 - 1e-9) / 100; // -1e-9 guards float error (7.0000001 → 8)
+const valid = (c) => c != null && c >= 1 && c <= 99;
+
+// ---- account (browser only)
+function fresh() { return { cash: START, positions: {}, history: [], equity: [[Date.now(), START]] }; }
+let A;
+try { A = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch { A = fresh(); }
+if (!A.positions || !A.history) A = fresh();
+const save = () => { A.cash = Math.round(A.cash * 100) / 100; try { localStorage.setItem(KEY, JSON.stringify(A)); } catch {} };
+addEventListener("storage", (e) => { if (e.key === KEY) { try { A = JSON.parse(e.newValue) || fresh(); render(); } catch {} } });
+
+let M = null; // latest /api/market
+function log(entry) { A.history.unshift({ at: Date.now(), ...entry }); A.history.splice(300); }
+function markEquity() { A.equity.push([Date.now(), +(A.cash + openValue()).toFixed(2)]); A.equity.splice(0, Math.max(0, A.equity.length - 500)); }
+function openValue() {
+  let v = 0;
+  for (const [t, p] of Object.entries(A.positions)) {
+    if (M?.market?.ticker === t) { const bid = p.side === "YES" ? M.market.yesBid : M.market.noBid; v += valid(bid) ? (p.qty * bid) / 100 : p.cost; }
+    else v += p.cost; // waiting for a result: count at cost
+  }
+  return v;
+}
+
+function toast(msg, ok) { $("toast").textContent = msg; $("toast").className = "toast " + (ok ? "pos" : "neg"); }
+
+function buy(side) {
+  const m = M?.market; if (!m) return;
+  const ask = side === "YES" ? m.yesAsk : m.noAsk, n = Math.floor(Number($("qty").value));
+  if (!valid(ask)) return toast("No price to buy at right now.");
+  if (!(n >= 1)) return toast("Enter at least 1 contract.");
+  if (Date.now() >= m.closeTime) return toast("This round has closed.");
+  const p = A.positions[m.ticker];
+  if (p && p.side !== side) return toast(`You hold ${p.side} this round. Sell it first to switch sides.`);
+  const f = fee(n, ask), cost = (n * ask) / 100 + f;
+  if (cost > A.cash + 1e-9) return toast(`Not enough cash: that costs ${money(cost)}.`);
+  A.cash -= cost;
+  A.positions[m.ticker] = p
+    ? { ...p, qty: p.qty + n, cost: p.cost + cost, fees: p.fees + f }
+    : { side, qty: n, cost, fees: f, strike: m.strike, closeTime: m.closeTime };
+  log({ ticker: m.ticker, action: `BUY ${side}`, qty: n, price: ask, fee: f, cash: -cost, pnl: null });
+  save(); toast(`Bought ${n} ${side} @ ${ask}¢ (fee ${money(f)}).`, true); render();
+}
+
+function sell(nWanted) {
+  const m = M?.market; if (!m) return;
+  const p = A.positions[m.ticker]; if (!p) return;
+  const bid = p.side === "YES" ? m.yesBid : m.noBid;
+  if (!valid(bid)) return toast("No buyers right now (no bid). Try again in a moment or hold to the close.");
+  const n = Math.min(p.qty, Math.max(1, Math.floor(nWanted)));
+  const f = fee(n, bid), proceeds = (n * bid) / 100 - f;
+  const costPart = (p.cost * n) / p.qty, pnl = proceeds - costPart;
+  A.cash += proceeds;
+  if (n === p.qty) delete A.positions[m.ticker];
+  else A.positions[m.ticker] = { ...p, qty: p.qty - n, cost: p.cost - costPart, fees: p.fees * (1 - n / p.qty) };
+  log({ ticker: m.ticker, action: `SELL ${p.side}`, qty: n, price: bid, fee: f, cash: proceeds, pnl, closed: true });
+  markEquity(); save(); toast(`Sold ${n} ${p.side} @ ${bid}¢ for ${money(pnl, true)}.`, pnl >= 0); render();
+}
+
+function settle() {
+  if (!M) return;
+  let changed = false;
+  for (const [t, p] of Object.entries(A.positions)) {
+    const o = M.outcomes.find((x) => x.ticker === t);
+    if (!o) continue;
+    const won = (o.result === "UP") === (p.side === "YES");
+    const payout = won ? p.qty : 0, pnl = payout - p.cost;
+    A.cash += payout;
+    delete A.positions[t];
+    log({ ticker: t, action: `SETTLED ${won ? "WIN" : "LOSS"} (${o.result})`, qty: p.qty, price: won ? 100 : 0, fee: 0, cash: payout, pnl, closed: true });
+    toast(`Round ${roundName(t)} settled ${o.result}: your ${p.side} ${won ? "won" : "lost"} ${money(pnl, true)}.`, won);
+    changed = true;
+  }
+  if (changed) { markEquity(); save(); }
+}
+
+// ---- coach: plain-language tips about this moment
+function coachTips() {
+  const m = M?.market, tips = [];
+  if (!m) return [{ t: "No live round right now. A new one opens every 15 minutes.", c: "" }];
+  const secs = (m.closeTime - Date.now()) / 1000, mid = valid(m.yesBid) && valid(m.yesAsk) ? (m.yesBid + m.yesAsk) / 2 : null;
+  const spread = valid(m.yesBid) && valid(m.yesAsk) ? m.yesAsk - m.yesBid : null;
+  if (mid != null) tips.push({ t: `YES at ${Math.round(mid)}¢ means traders give about a ${Math.round(mid)}% chance BTC finishes above ${money(m.strike)}.`, c: "" });
+  if (spread != null) tips.push(spread <= 2 ? { t: `Spread is tight (${spread}¢). Getting in and out is cheap.`, c: "good" } : { t: `Spread is wide (${spread}¢). Buy now and you start ${spread}¢ behind per contract.`, c: spread >= 5 ? "bad" : "warn" });
+  if (mid != null) { const f = fee(100, Math.round(mid)) / 100 * 100; tips.push({ t: `Fees right now: about ${f.toFixed(1)}¢ per contract each way.`, c: "" }); }
+  if (secs < 120) tips.push({ t: "Final 2 minutes: prices can jump to 0¢ or 100¢ and buyers can vanish. Many traders avoid new entries here.", c: "bad" });
+  else if (secs > 840) tips.push({ t: "Round just opened. Prices are still settling; watching for a minute is fine.", c: "warn" });
+  if (mid != null && (mid < 10 || mid > 90)) tips.push({ t: "Price is near an edge. The likely side pays little; the unlikely side rarely wins. Know which you're betting.", c: "warn" });
+  const p = A.positions[m.ticker];
+  if (p) {
+    const bid = p.side === "YES" ? m.yesBid : m.noBid, cash = A.cash + openValue();
+    if (p.cost > cash * 0.1) tips.push({ t: `This position is ${Math.round((p.cost / cash) * 100)}% of your account. A loss here would hurt; most traders keep it to a few %.`, c: "warn" });
+    if (valid(bid)) { const u = (p.qty * bid) / 100 - p.cost; tips.push({ t: `Selling now ${u >= 0 ? "locks in" : "locks in a loss of"} ${money(Math.abs(u))} (before the sell fee). Holding risks it on the close.`, c: u >= 0 ? "good" : "" }); }
+  }
+  return tips;
+}
+
+// ---- render
+function render() {
+  const m = M?.market, now = Date.now();
+  const open = openValue(), value = A.cash + open, pnl = value - START;
+  $("kCash").textContent = money(A.cash); $("kOpen").textContent = money(open); $("kValue").textContent = money(value);
+  $("kPnl").textContent = money(pnl, true); $("kPnl").className = cls(pnl);
+  const closed = {}; for (const h of A.history) if (h.closed) closed[h.ticker] = (closed[h.ticker] || 0) + h.pnl;
+  const rounds = Object.values(closed); $("kRounds").textContent = rounds.length;
+  $("kWin").textContent = rounds.length ? Math.round((rounds.filter((v) => v > 0).length / rounds.length) * 100) + "%" : "—";
+
+  if (m) {
+    const secs = Math.max(0, (m.closeTime - now) / 1000), live = secs > 0;
+    $("tRound").textContent = `Round ${roundName(m.ticker)}${M.demo ? " · DEMO DATA" : ""}`;
+    $("tStrike").textContent = money(m.strike);
+    const d = M.spot != null && m.strike ? M.spot - m.strike : null;
+    $("tSpot").innerHTML = M.spot == null ? "—" : `${money(M.spot)} <span class="${d >= 0 ? "UP" : "DOWN"}" style="font-size:13px">${d >= 0 ? "+" : "−"}${money(Math.abs(d)).slice(1)}</span>`;
+    $("tLeft").textContent = mmss(secs); $("tLeft").className = "clock" + (secs <= 60 ? " final" : "");
+    $("yesAsk").textContent = valid(m.yesAsk) ? m.yesAsk + "¢" : "—"; $("noAsk").textContent = valid(m.noAsk) ? m.noAsk + "¢" : "—";
+    const held = A.positions[m.ticker]?.side;
+    $("buyYes").disabled = !live || !valid(m.yesAsk) || held === "NO";
+    $("buyNo").disabled = !live || !valid(m.noAsk) || held === "YES";
+    const n = Math.max(0, Math.floor(Number($("qty").value) || 0));
+    const pv = (side, ask) => (valid(ask) ? `${side}: ${n} × ${ask}¢ + ${money(fee(n, ask))} fee = ${money((n * ask) / 100 + fee(n, ask))} · pays ${money(n)} if it wins` : `${side}: no price`);
+    $("preview").innerHTML = n ? `${pv("YES", m.yesAsk)}<br>${pv("NO", m.noAsk)}` : "Enter how many contracts to buy.";
+
+    const p = A.positions[m.ticker];
+    $("posNone").hidden = Boolean(p); $("posBox").hidden = !p;
+    if (p) {
+      const bid = p.side === "YES" ? m.yesBid : m.noBid;
+      $("pHold").innerHTML = `<span class="${p.side === "YES" ? "UP" : "DOWN"}">${p.qty} ${p.side}</span>`;
+      $("pAvg").textContent = ((p.cost - p.fees) / p.qty * 100).toFixed(1) + "¢";
+      $("pCost").textContent = money(p.cost);
+      const now$ = valid(bid) ? (p.qty * bid) / 100 - fee(p.qty, bid) : null;
+      $("pNow").textContent = now$ == null ? "no bid" : `${money(now$)} @ ${bid}¢`;
+      const u = now$ == null ? null : now$ - p.cost;
+      $("pUnreal").textContent = money(u, true); $("pUnreal").className = cls(u);
+      $("pWin").textContent = `${money(p.qty)} (${money(p.qty - p.cost, true)})`;
+      $("sellQty").disabled = $("sellAll").disabled = !live || !valid(bid);
+      $("sellQty").textContent = `SELL ${Math.min(p.qty, Math.max(1, Math.floor(Number($("qty").value) || 1)))}`;
+    }
+  } else {
+    $("tRound").textContent = "No live round right now. A new one opens every 15 minutes.";
+    $("buyYes").disabled = $("buyNo").disabled = true;
+  }
+
+  const waiting = Object.entries(A.positions).filter(([t]) => t !== m?.ticker);
+  $("pending").innerHTML = waiting.length
+    ? waiting.map(([t, p]) => `<div class="row"><span>${esc(roundName(t))} · ${p.qty} ${p.side}</span><b>${Date.now() - p.closeTime > 6 * 3600e3 ? "result unavailable" : "waiting for Kalshi"}</b></div>`).join("")
+    : "Nothing waiting. Positions you hold to the close settle here when Kalshi posts the result.";
+
+  $("coach").innerHTML = coachTips().map((x) => `<li class="${x.c}">${esc(x.t)}</li>`).join("");
+
+  $("hist").innerHTML = A.history.length ? A.history.slice(0, 50).map((h) => `<tr><td>${new Date(h.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</td><td>${esc(roundName(h.ticker))}</td><td class="${/YES|WIN/.test(h.action) ? "UP" : /NO|LOSS/.test(h.action) ? "DOWN" : ""}">${esc(h.action)}</td><td>${h.qty}</td><td>${h.price}¢</td><td>${h.fee ? money(h.fee) : "—"}</td><td class="${cls(h.cash)}">${money(h.cash, true)}</td><td class="${cls(h.pnl)}">${h.pnl == null ? "" : money(h.pnl, true)}</td></tr>`).join("")
+    : '<tr><td colspan="8" class="note">No trades yet.</td></tr>';
+  drawEquity();
+}
+
+function drawEquity() {
+  const cv = $("eq"), dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const pts = A.equity; $("eqNote").hidden = pts.length > 1;
+  if (pts.length < 2) return;
+  const vals = pts.map((x) => x[1]); let lo = Math.min(START, ...vals), hi = Math.max(START, ...vals); const pad = (hi - lo) * 0.1 || 10; lo -= pad; hi += pad;
+  const padL = 70, X = (i) => padL + (i / (pts.length - 1)) * (W - padL - 10), Y = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 20);
+  g.font = "11px monospace"; g.fillStyle = "#a497c0"; g.strokeStyle = "#2a1a47";
+  for (let i = 0; i <= 3; i++) { const v = lo + ((hi - lo) * i) / 3; g.beginPath(); g.moveTo(padL, Y(v)); g.lineTo(W - 10, Y(v)); g.stroke(); g.fillText(money(v), 4, Y(v) + 4); }
+  g.setLineDash([4, 4]); g.strokeStyle = "#a497c0"; g.beginPath(); g.moveTo(padL, Y(START)); g.lineTo(W - 10, Y(START)); g.stroke(); g.setLineDash([]);
+  const up = vals.at(-1) >= START, col = up ? "#39e58c" : "#ff5a6e";
+  g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(i), Y(p[1])) : g.moveTo(X(i), Y(p[1])))); g.stroke();
+  g.fillStyle = col; g.beginPath(); g.arc(X(pts.length - 1), Y(vals.at(-1)), 4, 0, 7); g.fill();
+}
+
+// ---- controls
+$("buyYes").addEventListener("click", () => buy("YES"));
+$("buyNo").addEventListener("click", () => buy("NO"));
+$("sellAll").addEventListener("click", () => { const p = M?.market && A.positions[M.market.ticker]; if (p) sell(p.qty); });
+$("sellQty").addEventListener("click", () => sell(Number($("qty").value) || 1));
+$("qty").addEventListener("input", render);
+document.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => {
+  let q = b.dataset.q;
+  if (q === "max") { const m = M?.market, held = m && A.positions[m.ticker]?.side, ask = held === "NO" ? m?.noAsk : m?.yesAsk; q = valid(ask) ? Math.max(1, Math.floor(A.cash / (ask / 100 + 0.02))) : 1; }
+  $("qty").value = q; render();
+}));
+let armed = null;
+$("reset").addEventListener("click", (e) => {
+  if (!armed) { e.target.textContent = "TAP AGAIN TO RESET"; e.target.classList.add("armed"); armed = setTimeout(() => { armed = null; e.target.textContent = "RESET TO $1,000"; e.target.classList.remove("armed"); }, 4000); return; }
+  clearTimeout(armed); armed = null; A = fresh(); save(); e.target.textContent = "RESET TO $1,000"; e.target.classList.remove("armed"); toast("Account reset to $1,000.", true); render();
+});
+addEventListener("resize", drawEquity);
+
+async function poll() {
+  try { M = await (await fetch("/api/market", { cache: "no-store" })).json(); settle(); } catch {}
+  render();
+}
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

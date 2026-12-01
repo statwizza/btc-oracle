@@ -174,6 +174,8 @@
   .action.EXIT small, .action.EXIT .actionVerb { color: var(--down); }
   .note { color: var(--muted); font-size: 12px; }
   main[hidden] { display: none !important; }
+  main.paperMain { display: block; }
+  .paperFrame { display: block; width: 100%; height: calc(100vh - 120px); min-height: 640px; border: 0; background: transparent; color-scheme: dark; }
   .shell { display: grid; grid-template-columns: 190px minmax(0, 1fr); max-width: 1640px; margin: 0 auto; }
   .content { min-width: 0; }
   .content main { max-width: none; margin: 0; }
@@ -273,6 +275,9 @@
     <button type="button" data-sec="learning">Learning</button>
     <button type="button" data-sec="log">Trade log</button>
   </div>
+  <a href="#paper" class="tabBtn" data-tab="paper">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M6 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="18" cy="6" r="2" fill="currentColor"/></svg>PAPER</a>
+  <div class="subs" data-for="paper"><button type="button" data-sec="paperframe">Practice &amp; learn</button></div>
   <div class="mini" aria-live="polite">
     <small>NOW</small><b id="miniCall" class="UNDETERMINED">—</b>
     <small>CLOSES IN</small><b id="miniLeft">—</b>
@@ -470,6 +475,10 @@
     <div id="errs" class="err"></div>
   </section>
 </main>
+<main data-tab="paper" hidden class="paperMain">
+  <h3 class="sect" id="sec-paperframe">Paper trading · practice with pretend money</h3>
+  <iframe id="paperFrame" title="Paper trading" class="paperFrame"></iframe>
+</main>
 <main data-tab="lab" hidden>
   <section class="card wide proBanner" id="labLock" hidden>
     <h2>LAB is part of Pro</h2>
@@ -652,11 +661,12 @@ function renderScore(s) {
 
 // ---- tabs
 // Two tabs; old links (#btc, #replay, ...) jump to their section.
-const SECTION_TAB = { signal: "live", btc: "live", whales: "live", profit: "live", replay: "lab", learning: "lab", log: "lab" };
+const SECTION_TAB = { paperframe: "paper", signal: "live", btc: "live", whales: "live", profit: "live", replay: "lab", learning: "lab", log: "lab" };
 let tab = "live";
 function showTab() {
   const h = location.hash.slice(1);
-  tab = h === "lab" || SECTION_TAB[h] === "lab" ? "lab" : "live";
+  tab = h === "paper" ? "paper" : h === "lab" || SECTION_TAB[h] === "lab" ? "lab" : "live";
+  if (tab === "paper" && !$("paperFrame").src) $("paperFrame").src = "/paper?embed=1";
   document.querySelectorAll("main[data-tab]").forEach((m) => (m.hidden = m.dataset.tab !== tab));
   document.querySelectorAll(".rail .tabBtn").forEach((a) => { a.classList.toggle("active", a.dataset.tab === tab); a.setAttribute("aria-current", a.dataset.tab === tab ? "page" : "false"); });
   if (tab === "lab") loadRounds();
