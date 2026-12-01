@@ -77,6 +77,14 @@
   .stat b { display: block; font: 800 32px var(--mono); font-variant-numeric: tabular-nums; margin-top: 4px; }
   .pos { color: var(--up); } .neg { color: var(--down); }
 
+  .soon { background: var(--panel); border: 1px dashed var(--border); border-radius: 16px; padding: 20px; display: grid; gap: 6px; max-width: 640px; }
+  .soon b { font: 700 16px var(--display); letter-spacing: .06em; }
+  .soon span { color: var(--muted); }
+  .soon .bar { height: 8px; border-radius: 4px; background: #2a1a47; overflow: hidden; margin-top: 6px; }
+  .soon .bar div { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--up)); transition: width .6s; }
+  .gift { display: flex; gap: 14px; align-items: center; padding: 14px 18px; margin: 0 0 18px; border-radius: 16px; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 9%, rgba(22, 13, 38, .8)); }
+  .gift .gi { font-size: 30px; line-height: 1; }
+  .gift .muted { color: var(--muted); font-size: 14px; }
   .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
   .plan { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 22px; border-radius: 18px; border: 1px solid var(--border); background: var(--panel); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--text); text-decoration: none; transition: transform .15s, border-color .15s; }
   .plan:hover { transform: translateY(-3px); border-color: var(--accent); }
@@ -157,7 +165,12 @@
   <section class="block" aria-labelledby="proofH">
     <h2 class="sh" id="proofH">The live scoreboard</h2>
     <p class="sub" id="proofSub">Every call is checked against Kalshi's official result. Nothing is edited.</p>
-    <div class="proof">
+    <div class="soon" id="proofSoon">
+      <b>Track record publishing soon</b>
+      <span id="proofSoonTxt">We publish the scoreboard once the bot has enough scored rounds to mean something.</span>
+      <div class="bar"><div id="proofBar"></div></div>
+    </div>
+    <div class="proof" id="proofGrid" hidden>
       <div class="stat"><small>CALLS WON – LOST</small><b id="pRec">—</b></div>
       <div class="stat"><small>HIT RATE</small><b id="pHit">—</b></div>
       <div class="stat"><small>PAPER PROFIT</small><b id="pPnl">—</b></div>
@@ -168,6 +181,7 @@
   <section class="block" id="plans" aria-labelledby="plansH">
     <h2 class="sh" id="plansH">Choose your plan</h2>
     <p class="sub">Every plan unlocks the whole bot. Cancel anytime.</p>
+    <div class="gift"><span class="gi" aria-hidden="true">🎁</span><div><b>New buyer bonus: gift a friend a free day pass.</b><br><span class="muted">After you subscribe, you get a gift key that gives one friend 24 hours of full access.</span></div></div>
     <div class="plans" id="planGrid"><p class="loading">Loading plans…</p></div>
     <ul class="incl"><li>HOLD / EXIT calls</li><li>Whale tracker</li><li>Profit tracker</li><li>Replay</li><li>Self-tuning</li><li>Alerts</li><li>Secure checkout by Stripe</li></ul>
   </section>
@@ -177,6 +191,7 @@
     <div class="faq">
       <details><summary>Does the bot trade with my money?</summary><p>No. It shows calls and tracks them with paper trades (pretend money at real prices). You decide whether to trade on Kalshi yourself.</p></details>
       <details><summary>How do I use it on my phone and computer?</summary><p>After you pay, you get an access key. Tap <b>I HAVE A KEY</b> on any device and paste it in.</p></details>
+      <details><summary>What's the gift day pass?</summary><p>Every new subscriber gets one gift key. Send it to a friend; they enter it with <b>I HAVE A KEY</b> and get the full bot for 24 hours on that device. Each gift works once.</p></details>
       <details><summary>Can I cancel?</summary><p>Yes, anytime, from the MANAGE button inside the bot. You keep access until the end of the period you paid for.</p></details>
       <details><summary>Is it guaranteed to make money?</summary><p>No. Short-term Bitcoin moves are close to random, and no tool can guarantee results. The scoreboard shows exactly how the calls have done.</p></details>
     </div>
@@ -204,9 +219,9 @@
 <dialog id="keyDlg" aria-labelledby="keyTitle">
   <form method="post" action="/auth/key">
     <h2 id="keyTitle">Enter your access key</h2>
-    <p class="note">You got this key on the page shown right after you paid.</p>
+    <p class="note">Paste your access key (shown after you paid) or a gift pass from a friend.</p>
     <label for="keyInput" class="note">Access key</label>
-    <input id="keyInput" name="key" required autocomplete="off" spellcheck="false" placeholder="cus_…">
+    <input id="keyInput" name="key" required autocomplete="off" spellcheck="false" placeholder="cus_… or gift.…">
     <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
       <button class="btn go" type="submit">UNLOCK</button>
       <button class="btn" type="button" id="keyCancel">CANCEL</button>
@@ -252,15 +267,19 @@ async function loadProof() {
   try {
     const d = await (await fetch("/api/public", { cache: "no-store" })).json();
     if (d.freePreview) $("previewLink").hidden = false;
+    if (!d.ready) {
+      $("proofSoonTxt").textContent = `We publish the scoreboard after ${d.needed} scored rounds, so the numbers mean something. ${d.scored} of ${d.needed} so far.`;
+      $("proofBar").style.width = Math.min(100, (d.scored / d.needed) * 100) + "%";
+      return;
+    }
+    $("proofSoon").hidden = true; $("proofGrid").hidden = false;
     const n = d.record.wins + d.record.losses;
-    if (!n) { $("proofSub").textContent = "The scoreboard fills in as rounds settle. Every call is checked against Kalshi's official result."; return; }
     $("pRec").textContent = `${d.record.wins}–${d.record.losses}`;
     $("pHit").textContent = Math.round((d.record.wins / n) * 100) + "%";
     const t = d.paper.total;
     $("pPnl").textContent = (t > 0 ? "+" : t < 0 ? "−" : "") + "$" + Math.abs(t).toFixed(2);
     $("pPnl").className = t > 0 ? "pos" : t < 0 ? "neg" : "";
     $("pTrades").textContent = d.paper.trades;
-    if (n < 30) $("proofSub").textContent = `Every call is checked against Kalshi's official result. Only ${n} rounds so far, so it's early.`;
   } catch {}
 }
 loadPlans(); loadProof();

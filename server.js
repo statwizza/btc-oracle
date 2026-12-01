@@ -589,6 +589,7 @@ if (DEMO) {
 const html = path.join(__dirname, "public", "index.html");
 const subscribeHtml = path.join(__dirname, "public", "subscribe.html");
 const FREE_PREVIEW = process.env.FREE_PREVIEW === "1";
+const PUBLIC_MIN_ROUNDS = env("PUBLIC_MIN_ROUNDS", 100); // scored rounds before the sales page shows the record
 const sendFile = (res, file) => { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); fs.createReadStream(file).pipe(res); };
 const json = (res, data, code = 200) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(data)); };
 http.createServer(async (req, res) => {
@@ -616,7 +617,10 @@ http.createServer(async (req, res) => {
   // Public track record for the subscription page (no live signals).
   if (url.pathname === "/api/public") {
     const v = state.view || baseView(Date.now());
-    return json(res, { record: { wins: v.record.wins, losses: v.record.losses }, paper: { total: v.paper.total, trades: v.paper.trades, wins: v.paper.wins }, freePreview: FREE_PREVIEW });
+    const scored = v.record.wins + v.record.losses;
+    // Numbers are only published once there's a meaningful sample; until then, just the progress.
+    if (scored < PUBLIC_MIN_ROUNDS) return json(res, { ready: false, scored, needed: PUBLIC_MIN_ROUNDS, freePreview: FREE_PREVIEW });
+    return json(res, { ready: true, record: { wins: v.record.wins, losses: v.record.losses }, paper: { total: v.paper.total, trades: v.paper.trades, wins: v.paper.wins }, freePreview: FREE_PREVIEW });
   }
   if (url.pathname === "/" || url.pathname === "/index.html") {
     const u = await billing.user(req);

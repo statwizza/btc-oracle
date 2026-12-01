@@ -111,12 +111,41 @@ function tooManyTries(req) {
   return { ip, blocked: (ownerTries.get(ip)?.n || 0) >= 5 };
 }
 
+// ---------------------------------------------------------------- gift day passes
+// Every subscriber gets one gift key: "gift.<customer>.<signature>". A friend who
+// enters it gets 24 hours of access on that browser. Redemption is recorded on the
+// buyer's Stripe customer (metadata gift_redeemed_at), so each gift works once,
+// even across restarts, without a database.
+const PASS_COOKIE = "day_pass";
+const PASS_MS = 24 * 3600 * 1000;
+const makeGift = (customer) => `gift.${customer}.${mac("gift:" + customer)}`;
+function readGift(key) {
+  const [tag, customer, sig] = String(key || "").trim().split(".");
+  if (tag !== "gift" || !customer?.startsWith("cus_") || !sig) return null;
+  const want = mac("gift:" + customer);
+  return sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want)) ? customer : null;
+}
+const makePass = (exp, customer) => `${exp}.${customer}.${mac(`pass:${exp}:${customer}`)}`;
+function readPass(req) {
+  const [exp, customer, sig] = String(cookies(req)[PASS_COOKIE] || "").split(".");
+  if (!exp || !customer || !sig || Number(exp) < Date.now()) return null;
+  const want = mac(`pass:${exp}:${customer}`);
+  return sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want)) ? Number(exp) : null;
+}
+async function giftStatus(customer) {
+  const c = await stripe("GET", `/customers/${customer}`);
+  const at = Number(c.metadata?.gift_redeemed_at) || null;
+  return { redeemedAt: at };
+}
+
 async function user(req) {
   if (!enabled) return { billing: false, paid: true, customer: null };
   if (isOwner(req)) return { billing: true, paid: true, customer: null, owner: true };
   const customer = readKey(cookies(req)[COOKIE]);
-  if (!customer) return { billing: true, paid: false, customer: null };
-  return { billing: true, paid: await isActive(customer), customer };
+  if (customer && (await isActive(customer))) return { billing: true, paid: true, customer };
+  const passUntil = readPass(req);
+  if (passUntil) return { billing: true, paid: true, customer: null, dayPass: passUntil };
+  return { billing: true, paid: false, customer };
 }
 
 // Plans with live amounts from Stripe (cached for an hour).
@@ -184,12 +213,12 @@ function readForm(req) {
 // Returns true when it handled the request.
 async function handle(req, res, url) {
   const p = url.pathname;
-  if (!["/subscribe", "/auth/success", "/auth/key", "/auth/owner", "/billing", "/logout", "/api/me"].includes(p)) return false;
+  if (!["/subscribe", "/auth/success", "/auth/key", "/auth/owner", "/billing", "/logout", "/api/me", "/api/gift"].includes(p)) return false;
 
   if (p === "/api/me") {
     const u = await user(req);
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ billing: u.billing, paid: u.paid, signedIn: Boolean(u.customer), owner: Boolean(u.owner), ownerLogin: Boolean(OWNER_PASSWORD), plans: await plans() }));
+    res.end(JSON.stringify({ billing: u.billing, paid: u.paid, signedIn: Boolean(u.customer), owner: Boolean(u.owner), dayPass: u.dayPass || null, canGift: Boolean(u.customer && u.paid), ownerLogin: Boolean(OWNER_PASSWORD), plans: await plans() }));
     return true;
   }
   if (!enabled) { res.writeHead(303, { Location: "/" }); res.end(); return true; }
@@ -221,19 +250,48 @@ async function handle(req, res, url) {
 <p>Your access key unlocks the bot on your phone or another computer. Save it somewhere safe and don't share it:</p>
 <code id="k">${esc(key)}</code>
 <button class="ghost" type="button" onclick="navigator.clipboard.writeText(document.getElementById('k').textContent).then(()=>this.textContent='COPIED',()=>{})">COPY KEY</button>
+<h1 style="margin-top:26px;font-size:18px">🎁 Your new buyer bonus</h1>
+<p>Give a friend a <b>free 24-hour pass</b>. Send them this gift key; they enter it with <b>I HAVE A KEY</b> on the site. It works once.</p>
+<code id="g">${esc(makeGift(s.customer))}</code>
+<button class="ghost" type="button" onclick="navigator.clipboard.writeText(document.getElementById('g').textContent).then(()=>this.textContent='COPIED',()=>{})">COPY GIFT KEY</button>
+<p style="font-size:13px;opacity:.75">You can find it again anytime with the 🎁 GIFT button inside the bot.</p>
 <a class="btn" href="/">OPEN THE BOT</a>`);
       return true;
     }
 
     if (p === "/auth/key" && req.method === "POST") {
       const key = (await readForm(req)).get("key") || "";
+      const giver = readGift(key);
+      if (giver) {
+        const { redeemedAt } = await giftStatus(giver);
+        if (redeemedAt) {
+          page(res, "Gift already used", `<h1>This gift was already used</h1><p>Each gift pass works once, and this one was redeemed on ${esc(new Date(redeemedAt).toUTCString())}. Subscribe to keep using the bot.</p><a class="btn" href="/">SEE PLANS</a>`, 410);
+          return true;
+        }
+        const now = Date.now();
+        await stripe("POST", `/customers/${giver}`, { "metadata[gift_redeemed_at]": String(now) });
+        const exp = now + PASS_MS;
+        const secure = origin(req).startsWith("https") ? "; Secure" : "";
+        res.writeHead(200, { "Set-Cookie": `${PASS_COOKIE}=${makePass(exp, giver)}; Path=/; Max-Age=${PASS_MS / 1000}; HttpOnly; SameSite=Lax${secure}`, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"><title>Day pass</title><p>Your 24-hour pass is active. <a href="/">Open the bot</a></p>`);
+        return true;
+      }
       const customer = readKey(key);
       if (customer && (await isActive(customer))) {
         setKeyCookie(req, res, key.trim());
         res.writeHead(303, { Location: "/" }); res.end();
       } else {
-        page(res, "Key not accepted", `<h1>Key not accepted</h1><p>${customer ? "That key is valid, but its subscription isn't active. Renew to unlock again." : "That doesn't look like a valid access key. Copy it exactly as shown after you paid."}</p><a class="btn" href="/">BACK</a>${customer ? '<a class="btn" href="/subscribe">SUBSCRIBE</a>' : ""}`, 401);
+        page(res, "Key not accepted", `<h1>Key not accepted</h1><p>${customer ? "That key is valid, but its subscription isn't active. Renew to unlock again." : "That doesn't look like a valid access key or gift pass. Copy it exactly as you received it."}</p><a class="btn" href="/">BACK</a>${customer ? '<a class="btn" href="/subscribe">SUBSCRIBE</a>' : ""}`, 401);
       }
+      return true;
+    }
+
+    if (p === "/api/gift") {
+      const u = await user(req);
+      res.writeHead(u.customer && u.paid ? 200 : 403, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      if (!(u.customer && u.paid)) { res.end(JSON.stringify({ error: "Only subscribers have a gift pass." })); return true; }
+      const st = await giftStatus(u.customer);
+      res.end(JSON.stringify({ key: makeGift(u.customer), redeemedAt: st.redeemedAt }));
       return true;
     }
 
@@ -264,7 +322,7 @@ async function handle(req, res, url) {
     }
 
     if (p === "/logout") {
-      res.writeHead(303, { Location: "/", "Set-Cookie": [`${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${OWNER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`] });
+      res.writeHead(303, { Location: "/", "Set-Cookie": [`${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${OWNER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${PASS_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`] });
       res.end();
       return true;
     }
@@ -276,4 +334,4 @@ async function handle(req, res, url) {
   return false;
 }
 
-module.exports = { enabled, user, redact, handle, makeKey, readKey };
+module.exports = { enabled, user, redact, handle, makeKey, readKey, makeGift };

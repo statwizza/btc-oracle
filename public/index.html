@@ -64,6 +64,10 @@
   .plan .pamt { font: 800 30px var(--mono); font-variant-numeric: tabular-nums; }
   .plan .btn { margin-top: auto; text-align: center; }
   .plan .note + .btn { margin-top: 10px; }
+  dialog#giftDlg { background: var(--panel); color: var(--text); border: 1px solid var(--warn); border-radius: 14px; padding: 20px; width: min(480px, calc(100vw - 32px)); }
+  dialog#giftDlg::backdrop { background: rgba(5, 3, 12, .7); }
+  dialog#giftDlg h2 { font: 900 15px "Orbitron", var(--mono); letter-spacing: .06em; margin: 0 0 6px; }
+  .giftKey { display: block; word-break: break-all; background: #0f0820; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font: 13px var(--mono); margin: 10px 0; user-select: all; }
   dialog#keyDlg { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 20px; width: min(440px, calc(100vw - 32px)); }
   dialog#keyDlg::backdrop { background: rgba(5, 3, 12, .7); }
   dialog#keyDlg h2 { font: 900 15px "Orbitron", var(--mono); letter-spacing: .08em; margin: 0 0 6px; }
@@ -519,6 +523,16 @@
 </div>
 </div>
 
+<dialog id="giftDlg" aria-labelledby="giftTitle">
+  <h2 id="giftTitle">🎁 Gift a friend a day pass</h2>
+  <p class="note">Send this key to a friend. On the site they click <b>I HAVE A KEY</b> and paste it to get 24 hours of full access on that device.</p>
+  <code id="giftKey" class="giftKey">…</code>
+  <p id="giftStatus" class="note"></p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn proBtn" type="button" id="giftCopy">COPY GIFT KEY</button>
+    <button class="btn" type="button" id="giftClose">CLOSE</button>
+  </div>
+</dialog>
 <dialog id="planDlg" aria-labelledby="planTitle">
   <h2 id="planTitle">Choose your plan</h2>
   <p class="note" style="margin:0 0 14px">Every plan unlocks everything: HOLD/EXIT calls, whales, paper profit, alerts and the LAB.</p>
@@ -531,7 +545,7 @@
 <dialog id="keyDlg" aria-labelledby="keyTitle">
   <form method="post" action="/auth/key">
     <h2 id="keyTitle">Enter your access key</h2>
-    <p class="note">You got this key on the page shown right after you paid.</p>
+    <p class="note">Paste your access key (shown after you paid) or a gift pass from a friend.</p>
     <label class="note" for="keyInput">Access key</label>
     <input id="keyInput" name="key" required autocomplete="off" spellcheck="false" placeholder="cus_…">
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
@@ -981,10 +995,32 @@ async function loadMe() {
   const box = $("proBox");
   if (!ME.billing) { box.innerHTML = ""; }
   else if (ME.owner) box.innerHTML = `<span class="pill pro">OWNER</span><a class="btn" href="/logout">LOG OUT</a>`;
-  else if (ME.paid) box.innerHTML = `<span class="pill pro">PRO ✓</span><a class="btn" href="/billing">MANAGE</a>`;
+  else if (ME.dayPass) box.innerHTML = `<span class="pill demo" id="passPill">DAY PASS</span><a class="btn proBtn" href="/subscribe">GET PRO${priceLabel()}</a>`;
+  else if (ME.paid) box.innerHTML = `<span class="pill pro">PRO ✓</span>${ME.canGift ? '<button class="btn" type="button" id="giftBtn">🎁 GIFT</button>' : ""}<a class="btn" href="/billing">MANAGE</a>`;
   else box.innerHTML = `<a class="btn proBtn" href="/subscribe">GET PRO${priceLabel()}</a><button class="btn" type="button" data-keydlg>I HAVE A KEY</button>`;
+  if (ME.dayPass) paintPass();
   applyLock();
 }
+function paintPass() {
+  const el = $("passPill"); if (!el || !ME.dayPass) return;
+  const left = ME.dayPass - Date.now();
+  if (left <= 0) { location.href = "/"; return; }
+  const h = Math.floor(left / 3600000), m = Math.floor((left % 3600000) / 60000);
+  el.textContent = `DAY PASS · ${h}h ${String(m).padStart(2, "0")}m LEFT`;
+}
+setInterval(paintPass, 30000);
+async function openGift() {
+  const d = $("giftDlg"); d.showModal ? d.showModal() : d.setAttribute("open", "");
+  $("giftKey").textContent = "Loading…"; $("giftStatus").textContent = "";
+  try {
+    const r = await fetch("/api/gift", { cache: "no-store" }); const j = await r.json();
+    if (!r.ok) { $("giftKey").textContent = j.error || "Gift pass unavailable."; return; }
+    $("giftKey").textContent = j.key;
+    $("giftStatus").textContent = j.redeemedAt ? `Used on ${new Date(j.redeemedAt).toLocaleString()}. Each gift works once.` : "Not used yet. It gives one friend 24 hours of full access.";
+    $("giftStatus").className = "note " + (j.redeemedAt ? "DOWN" : "UP");
+  } catch { $("giftKey").textContent = "Couldn't load your gift pass. Try again."; }
+}
+document.addEventListener("click", (e) => { if (e.target.closest("#giftBtn")) openGift(); });
 function applyLock() {
   const locked = ME.billing && !ME.paid;
   document.body.classList.toggle("locked", locked);
@@ -1006,6 +1042,11 @@ document.addEventListener("click", (e) => {
 });
 $("keyCancel").addEventListener("click", () => $("keyDlg").close());
 $("planClose").addEventListener("click", () => $("planDlg").close());
+$("giftClose").addEventListener("click", () => $("giftDlg").close());
+$("giftCopy").addEventListener("click", (e) => {
+  const t = $("giftKey").textContent;
+  navigator.clipboard?.writeText(t).then(() => (e.target.textContent = "COPIED"), () => { getSelection().selectAllChildren($("giftKey")); });
+});
 function renderTape(s) {
   const list = s.whales.slice(0, 16);
   const cur = s.market?.ticker;

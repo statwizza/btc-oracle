@@ -68,9 +68,17 @@ a cancelled subscription locks again on its own. No database or webhook is neede
 | `STRIPE_PRICE_YEARLY` | Price ID of a yearly recurring price |
 | `APP_URL` | Optional. Public address, e.g. `https://btc-oracle.onrender.com` |
 | `OWNER_PASSWORD` | Optional. Shows an OWNER LOGIN link on the subscription page; the password unlocks everything for 30 days on that device. Changing it signs owners out. |
+| `PUBLIC_MIN_ROUNDS` | Optional. Scored rounds before the subscription page shows the track record (default `100`); until then it shows "publishing soon" and progress only. |
 | `SESSION_SECRET` | Optional but recommended. Any long random text; signs access keys. Changing it invalidates all keys. |
 
 Turn on the customer portal once: Stripe → Settings → Billing → Customer portal → Save.
+
+### Gift day passes
+
+Every subscriber gets one gift key (shown after checkout and under **🎁 GIFT** in the bot).
+A friend enters it with **I HAVE A KEY** and gets 24 hours of full access on that browser.
+Each gift works once; the redemption is stored on the buyer's Stripe customer as
+`metadata.gift_redeemed_at`, so it survives restarts.
 
 ## Discord auto-posting
 
