@@ -12,6 +12,7 @@ const fs = require("fs");
 const path = require("path");
 const billing = require("./billing");
 const discord = require("./discord");
+const discordRoles = require("./discord-roles");
 
 const env = (k, d) => (process.env[k] != null && process.env[k] !== "" ? Number(process.env[k]) : d);
 const PORT = env("PORT", 3000);
@@ -596,6 +597,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   try {
     if (await billing.handle(req, res, url)) return;
+    if (await discordRoles.handle(req, res, url)) return;
   } catch (e) {
     console.error(e); res.writeHead(500); return res.end("Server error");
   }
@@ -633,6 +635,7 @@ http.createServer(async (req, res) => {
   res.writeHead(404); res.end("not found");
 }).listen(PORT, () => {
   if (POST && process.env.DISCORD_TEST === "1") discord.hello();
+  if (!DEMO) discordRoles.start();
   if (discord.enabled) console.log("Discord posting:", POST ? JSON.stringify(discord.hooks) : "off in demo mode (set DISCORD_IN_DEMO=1 to allow)");
   console.log(`Dashboard on http://localhost:${PORT}${DEMO ? "  (DEMO data)" : ""}${billing.enabled ? "  (Stripe billing ON)" : "  (billing off: everything free)"}`);
 });

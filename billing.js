@@ -255,6 +255,7 @@ async function handle(req, res, url) {
 <code id="g">${esc(makeGift(s.customer))}</code>
 <button class="ghost" type="button" onclick="navigator.clipboard.writeText(document.getElementById('g').textContent).then(()=>this.textContent='COPIED',()=>{})">COPY GIFT KEY</button>
 <p style="font-size:13px;opacity:.75">You can find it again anytime with the 🎁 GIFT button inside the bot.</p>
+${process.env.DISCORD_CLIENT_ID && process.env.DISCORD_BOT_TOKEN ? '<h1 style="margin-top:26px;font-size:18px">💬 Get your Pro role on Discord</h1><p>Link your Discord account to unlock the Pro channels. You\'ll be added to the server if you\'re not in it yet.</p><a class="btn" href="/discord/link" style="background:#5865F2;color:#fff">LINK DISCORD</a>' : ""}
 <a class="btn" href="/">OPEN THE BOT</a>`);
       return true;
     }
@@ -334,4 +335,4 @@ async function handle(req, res, url) {
   return false;
 }
 
-module.exports = { enabled, user, redact, handle, makeKey, readKey, makeGift };
+module.exports = { enabled, user, redact, handle, makeKey, readKey, makeGift, stripe, isActive, mac, origin, page, esc };

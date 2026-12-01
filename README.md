@@ -100,6 +100,27 @@ Copy Webhook URL) and add it in Render. Any you leave out are skipped.
 Posts are batched and spaced to stay under Discord's rate limits. Demo mode never posts
 unless `DISCORD_IN_DEMO=1`.
 
+## Automatic Discord Pro role
+
+Subscribers click **LINK DISCORD** (in the bot or after checkout). They approve on Discord,
+get added to the server if needed, and receive the Pro role. Every 20 minutes the site checks
+each linked customer with Stripe and adds or removes the role. Only linked subscribers are
+managed; roles you assign by hand are left alone. The link is stored on the Stripe customer
+(`metadata.discord_user_id`).
+
+| Variable | Where to find it |
+|---|---|
+| `DISCORD_CLIENT_ID` | Discord Developer Portal → your application → OAuth2 → Client ID |
+| `DISCORD_CLIENT_SECRET` | same page → Client Secret (Reset Secret) |
+| `DISCORD_BOT_TOKEN` | → Bot → Reset Token |
+| `DISCORD_GUILD_ID` | Discord → right-click your server icon → Copy Server ID (Developer Mode on) |
+| `DISCORD_PRO_ROLE_ID` | Server Settings → Roles → right-click Pro → Copy Role ID |
+| `APP_URL` | your site, e.g. `https://btc-oracle.onrender.com` |
+
+In the Developer Portal → OAuth2 → Redirects, add `APP_URL/discord/callback`. Invite the bot
+with the **Manage Roles** and **Create Instant Invite** permissions, and drag its role above
+**Pro** in Server Settings → Roles.
+
 ## How it learns
 
 After each settled round it replays the last (up to) 50 recorded rounds with 125
