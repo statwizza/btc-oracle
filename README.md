@@ -78,6 +78,7 @@ a cancelled subscription locks again on its own. No database or webhook is neede
 | `APP_URL` | Optional. Public address, e.g. `https://btc-oracle.onrender.com` |
 | `OWNER_PASSWORD` | Optional. Shows an OWNER LOGIN link on the subscription page; the password unlocks everything for 30 days on that device. Changing it signs owners out. |
 | `PUBLIC_MIN_ROUNDS` | Optional. Scored rounds before the subscription page shows the track record (default `100`); until then it shows "publishing soon" and progress only. |
+| `FREE_CODES` | Optional. Comma-separated free access codes, e.g. `TIKTOK2026,JAYFREE` (4+ characters, any case). Entering one gives full access; remove a code to cancel it for everyone using it. |
 | `SESSION_SECRET` | Optional but recommended. Any long random text; signs access keys. Changing it invalidates all keys. |
 
 Turn on the customer portal once: Stripe → Settings → Billing → Customer portal → Save.

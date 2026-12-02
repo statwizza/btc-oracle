@@ -28,6 +28,10 @@ const COOKIE = "pro_key";
 const OWNER_COOKIE = "owner";
 const OWNER_PASSWORD = process.env.OWNER_PASSWORD || "";
 const OWNER_DAYS = 30;
+// Free access codes: FREE_CODES="TIKTOK2026,JAYFREE". Anyone who enters one gets full access.
+// Remove a code from the list to cancel it; everyone using it loses access on the next restart.
+const CODE_COOKIE = "free_code";
+const FREE_CODES = new Set(String(process.env.FREE_CODES || "").split(",").map((c) => c.trim().toUpperCase()).filter((c) => c.length >= 4));
 const ownerTries = new Map(); // ip -> { n, since }  (brute-force limit)
 const ACTIVE = new Set(["active", "trialing", "past_due"]); // past_due = grace while Stripe retries the card
 const CACHE_MS = 5 * 60 * 1000;
@@ -111,6 +115,17 @@ function tooManyTries(req) {
   return { ip, blocked: (ownerTries.get(ip)?.n || 0) >= 5 };
 }
 
+// Cookie holds "<CODE>.<signature>"; it only works while CODE is still in FREE_CODES.
+const makeCode = (code) => `${code}.${mac("code:" + code)}`;
+function readCode(req) {
+  const raw = String(cookies(req)[CODE_COOKIE] || "");
+  const i = raw.lastIndexOf(".");
+  if (i < 1) return null;
+  const code = raw.slice(0, i), sig = raw.slice(i + 1), want = mac("code:" + code);
+  if (!FREE_CODES.has(code) || sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  return code;
+}
+
 // ---------------------------------------------------------------- gift day passes
 // Every subscriber gets one gift key: "gift.<customer>.<signature>". A friend who
 // enters it gets 24 hours of access on that browser. Redemption is recorded on the
@@ -141,6 +156,8 @@ async function giftStatus(customer) {
 async function user(req) {
   if (!enabled) return { billing: false, paid: true, customer: null };
   if (isOwner(req)) return { billing: true, paid: true, customer: null, owner: true };
+  const code = readCode(req);
+  if (code) return { billing: true, paid: true, customer: null, freeCode: code };
   const customer = readKey(cookies(req)[COOKIE]);
   if (customer && (await isActive(customer))) return { billing: true, paid: true, customer };
   const passUntil = readPass(req);
@@ -219,7 +236,7 @@ async function handle(req, res, url) {
   if (p === "/api/me") {
     const u = await user(req);
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ billing: u.billing, paid: u.paid, signedIn: Boolean(u.customer), owner: Boolean(u.owner), dayPass: u.dayPass || null, canGift: Boolean(u.customer && u.paid), ownerLogin: Boolean(OWNER_PASSWORD), plans: await plans() }));
+    res.end(JSON.stringify({ billing: u.billing, paid: u.paid, signedIn: Boolean(u.customer), owner: Boolean(u.owner), dayPass: u.dayPass || null, freeCode: u.freeCode || null, canGift: Boolean(u.customer && u.paid), ownerLogin: Boolean(OWNER_PASSWORD), plans: await plans() }));
     return true;
   }
   if (!enabled) { res.writeHead(303, { Location: "/" }); res.end(); return true; }
@@ -263,6 +280,13 @@ ${process.env.DISCORD_CLIENT_ID && process.env.DISCORD_BOT_TOKEN ? '<h1 style="m
 
     if (p === "/auth/key" && req.method === "POST") {
       const key = (await readForm(req)).get("key") || "";
+      const asCode = key.trim().toUpperCase();
+      if (FREE_CODES.has(asCode)) {
+        const secure = origin(req).startsWith("https") ? "; Secure" : "";
+        res.writeHead(303, { Location: "/", "Set-Cookie": `${CODE_COOKIE}=${encodeURIComponent(makeCode(asCode))}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}` });
+        res.end();
+        return true;
+      }
       const giver = readGift(key);
       if (giver) {
         const { redeemedAt } = await giftStatus(giver);
@@ -283,7 +307,7 @@ ${process.env.DISCORD_CLIENT_ID && process.env.DISCORD_BOT_TOKEN ? '<h1 style="m
         setKeyCookie(req, res, key.trim());
         res.writeHead(303, { Location: "/" }); res.end();
       } else {
-        page(res, "Key not accepted", `<h1>Key not accepted</h1><p>${customer ? "That key is valid, but its subscription isn't active. Renew to unlock again." : "That doesn't look like a valid access key or gift pass. Copy it exactly as you received it."}</p><a class="btn" href="/">BACK</a>${customer ? '<a class="btn" href="/subscribe">SUBSCRIBE</a>' : ""}`, 401);
+        page(res, "Key not accepted", `<h1>Key not accepted</h1><p>${customer ? "That key is valid, but its subscription isn't active. Renew to unlock again." : "That doesn't match an access key, gift pass or active code. Check the spelling, or the code may have ended."}</p><a class="btn" href="/">BACK</a>${customer ? '<a class="btn" href="/subscribe">SUBSCRIBE</a>' : ""}`, 401);
       }
       return true;
     }
@@ -324,7 +348,7 @@ ${process.env.DISCORD_CLIENT_ID && process.env.DISCORD_BOT_TOKEN ? '<h1 style="m
     }
 
     if (p === "/logout") {
-      res.writeHead(303, { Location: "/", "Set-Cookie": [`${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${OWNER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${PASS_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`] });
+      res.writeHead(303, { Location: "/", "Set-Cookie": [`${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${OWNER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${PASS_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`, `${CODE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`] });
       res.end();
       return true;
     }

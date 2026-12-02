@@ -35,6 +35,10 @@
   .btn.go:hover { filter: brightness(1.1); }
   .btn:focus-visible, .plan:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 
+  .keybar { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; text-align: center;
+    padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
+    background: linear-gradient(90deg, rgba(255,176,32,.18), rgba(169,112,255,.22), rgba(57,229,140,.18)); border-bottom: 1px solid var(--warn); font-weight: 600; }
+  .keybar .btn { padding: 8px 16px; font-size: 12px; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-block: 18px; }
   .brand { display: flex; align-items: center; gap: .45em; flex-wrap: wrap; font: 900 clamp(16px, 2.4vw, 22px)/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; margin: 0; }
   .brand .names { background: linear-gradient(90deg, #c9a6ff, var(--accent) 45%, var(--warn)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 10px rgba(169, 112, 255, .45)); }
@@ -121,10 +125,13 @@
 <body>
 <canvas id="space" aria-hidden="true"></canvas>
 
+<div class="keybar" role="region" aria-label="Unlock">
+  <span>🔑 Have an access key, gift pass or free code?</span>
+  <button class="btn go" type="button" data-keydlg>ENTER IT HERE</button>
+</div>
 <div class="wrap">
   <header>
     <p class="brand"><span class="names">Stat &amp; XTR's</span><span class="bot">Market Bot</span><span class="cash" aria-hidden="true">$</span></p>
-    <button class="btn" type="button" data-keydlg>I HAVE A KEY</button>
   </header>
 
   <section class="hero">
@@ -221,9 +228,9 @@
 <dialog id="keyDlg" aria-labelledby="keyTitle">
   <form method="post" action="/auth/key">
     <h2 id="keyTitle">Enter your access key</h2>
-    <p class="note">Paste your access key (shown after you paid) or a gift pass from a friend.</p>
+    <p class="note">Paste your access key (shown after you paid), a gift pass from a friend, or a free access code.</p>
     <label for="keyInput" class="note">Access key</label>
-    <input id="keyInput" name="key" required autocomplete="off" spellcheck="false" placeholder="cus_… or gift.…">
+    <input id="keyInput" name="key" required autocomplete="off" spellcheck="false" placeholder="access key, gift pass or code">
     <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
       <button class="btn go" type="submit">UNLOCK</button>
       <button class="btn" type="button" id="keyCancel">CANCEL</button>

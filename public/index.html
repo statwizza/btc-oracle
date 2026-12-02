@@ -584,7 +584,7 @@
 <dialog id="keyDlg" aria-labelledby="keyTitle">
   <form method="post" action="/auth/key">
     <h2 id="keyTitle">Enter your access key</h2>
-    <p class="note">Paste your access key (shown after you paid) or a gift pass from a friend.</p>
+    <p class="note">Paste your access key (shown after you paid), a gift pass from a friend, or a free access code.</p>
     <label class="note" for="keyInput">Access key</label>
     <input id="keyInput" name="key" required autocomplete="off" spellcheck="false" placeholder="cus_…">
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
@@ -1045,6 +1045,7 @@ async function loadMe() {
   const box = $("proBox");
   if (!ME.billing) { box.innerHTML = ""; }
   else if (ME.owner) box.innerHTML = `<span class="pill pro">OWNER</span><a class="btn" href="/logout">LOG OUT</a>`;
+  else if (ME.freeCode) box.innerHTML = `<span class="pill pro" title="Free access code">FREE ACCESS</span><a class="btn" href="/logout">LOG OUT</a>`;
   else if (ME.dayPass) box.innerHTML = `<span class="pill demo" id="passPill">DAY PASS</span><a class="btn proBtn" href="/subscribe">GET PRO${priceLabel()}</a>`;
   else if (ME.paid) {
     box.innerHTML = `<span class="pill pro">PRO ✓</span><span id="discordSlot" style="display:contents"></span>${ME.canGift ? '<button class="btn" type="button" id="giftBtn">🎁 GIFT</button>' : ""}<a class="btn" href="/billing">MANAGE</a>`;
