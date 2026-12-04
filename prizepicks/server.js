@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { buildBoard } = require('./lib/board');
 const { saveManualBoard, LEAGUES, DEMO } = require('./lib/sources');
+const auth = require('./lib/auth');
 
 const PORT = Number(process.env.PORT) || 3100;
 const INDEX = path.join(__dirname, 'public', 'index.html');
@@ -43,11 +44,38 @@ function readBody(req, limit = 20 * 1024 * 1024) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
+    // Render pings this to check the app is up: no data, no login.
+    if (url.pathname === '/healthz') return send(res, 200, 'ok', 'text/plain');
+
+    if (auth.misconfigured()) return send(res, 503, auth.setupPage(), 'text/html; charset=utf-8');
+
+    if (url.pathname === '/login') {
+      if (req.method === 'POST') {
+        const form = new URLSearchParams(await readBody(req, 10 * 1024));
+        const r = auth.checkPassword(req, form.get('password'));
+        if (r.ok) {
+          res.writeHead(303, { Location: '/', 'Set-Cookie': auth.sessionCookie(req) });
+          return res.end();
+        }
+        return send(res, 401, auth.loginPage(r.msg), 'text/html; charset=utf-8');
+      }
+      return send(res, 200, auth.loginPage(), 'text/html; charset=utf-8');
+    }
+    if (url.pathname === '/logout') {
+      res.writeHead(303, { Location: '/login', 'Set-Cookie': auth.clearCookie() });
+      return res.end();
+    }
+    if (!auth.isSignedIn(req)) {
+      if (url.pathname.startsWith('/api/')) return send(res, 401, { error: 'Signed out. Reload the page to sign in.' });
+      res.writeHead(303, { Location: '/login' });
+      return res.end();
+    }
+
     if (req.method === 'GET' && url.pathname === '/') {
       return send(res, 200, fs.readFileSync(INDEX), 'text/html; charset=utf-8');
     }
     if (req.method === 'GET' && url.pathname === '/api/leagues') {
-      return send(res, 200, { demo: DEMO, leagues: Object.entries(LEAGUES).map(([id, l]) => ({ id, name: l.name })) });
+      return send(res, 200, { demo: DEMO, login: auth.enabled(), leagues: Object.entries(LEAGUES).map(([id, l]) => ({ id, name: l.name })) });
     }
     if (req.method === 'GET' && url.pathname === '/api/board') {
       const league = url.searchParams.get('league') || 'nba';
@@ -76,5 +104,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`PrizePicks research bot${DEMO ? ' (demo data)' : ''}: http://localhost:${PORT}`);
+  console.log(auth.enabled() ? 'Password login is on.' : auth.misconfigured()
+    ? 'APP_PASSWORD is not set: the page stays locked until it is.' : 'No APP_PASSWORD: open to anyone who can reach this port.');
   if (!process.env.ODDS_API_KEY && !DEMO) console.log('Tip: set ODDS_API_KEY to compare PrizePicks lines with sportsbooks.');
 });

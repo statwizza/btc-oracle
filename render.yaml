@@ -6,3 +6,16 @@ services:
     buildCommand: echo "no build step"
     startCommand: node server.js
     healthCheckPath: /
+  - type: web
+    name: prizepicks-bot
+    runtime: node
+    plan: free
+    rootDir: prizepicks
+    buildCommand: echo "no build step"
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_PASSWORD
+        sync: false
+      - key: ODDS_API_KEY
+        sync: false

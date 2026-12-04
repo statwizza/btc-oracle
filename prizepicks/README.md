@@ -31,11 +31,42 @@ Needs Node.js 18 or newer. Nothing to install.
 Command-line options: `--size N`, `--type power|flex`, `--risk` (allow questionable),
 `--alt` (allow goblins/demons), `--top N`.
 
+## Put it online (use it from your phone anywhere)
+
+The repo's `render.yaml` has a `prizepicks-bot` service. It is password protected:
+on Render it shows nothing until `APP_PASSWORD` is set.
+
+**If your BTC bot is already a Render Blueprint** (Render dashboard → Blueprints lists it):
+1. Merge this branch into the branch Render deploys from, then open the Blueprint and click
+   **Manual Sync** (or wait for the auto-sync). A new `prizepicks-bot` service appears.
+2. Open `prizepicks-bot` → **Environment** → add `APP_PASSWORD` (and `ODDS_API_KEY` if you
+   have one) → **Save**. Render only asks for these when a Blueprint is first created, so on
+   an existing one you add them by hand.
+
+**If you created the BTC bot by hand** (no Blueprint):
+1. Render dashboard → **New** → **Web Service** → pick this repo and the branch.
+2. **Root Directory**: `prizepicks`. **Build Command**: `echo "no build step"`.
+   **Start Command**: `node server.js`. **Instance type**: Free.
+3. Under **Environment Variables** add `APP_PASSWORD` (and `ODDS_API_KEY` if you have one).
+4. Under **Advanced**, set **Health Check Path** to `/healthz`. Create the service.
+
+Then open the `https://prizepicks-bot-….onrender.com` link on your phone, sign in once
+(it remembers you for 90 days), and use **Share → Add to Home Screen** to get an app icon.
+
+Good to know:
+- Free Render services sleep after 15 minutes without visits; the first load after that
+  takes about a minute.
+- PrizePicks is more likely to block requests from Render than from your home internet.
+  If it does, the page says so; use "Lines blocked?" at the bottom to paste the board.
+- Five wrong passwords lock sign-in for 15 minutes. Changing `APP_PASSWORD` signs out
+  every device.
+
 ## Settings (environment variables)
 
 | Variable        | Default  | Meaning |
 |-----------------|----------|---------|
 | `PORT`          | `3100`   | Web port |
+| `APP_PASSWORD`  | none     | Turns on the password login. Required on Render |
 | `ODDS_API_KEY`  | none     | Free key from the-odds-api.com. Turns on the sportsbook comparison |
 | `ODDS_MARKETS`  | per league | Comma-separated Odds API markets to fetch (each costs 1 credit per game) |
 | `DATA_DIR`      | `./data` | Where the cache and pasted boards are kept |

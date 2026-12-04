@@ -51,6 +51,18 @@
   textarea { width: 100%; height: 120px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: 12px ui-monospace, monospace; }
   .stats { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); margin-bottom: 12px; }
   .stats b { color: var(--text); }
+  .tablewrap { overflow-x: auto; }
+  @media (max-width: 700px) {
+    header { position: static; padding: 10px 12px; gap: 8px; }
+    header h1 { width: 100%; }
+    main { padding: 12px 12px 40px; }
+    th { position: static; }
+    .cards { grid-template-columns: 1fr; }
+    /* Season, Avg and Last-10 columns: too wide for a phone. */
+    th:nth-child(8), td:nth-child(8), th:nth-child(9), td:nth-child(9), th:nth-child(10), td:nth-child(10) { display: none; }
+    td:nth-child(12) { min-width: 180px; }
+    th, td { padding: 6px 5px; }
+  }
 </style>
 </head>
 <body>
@@ -62,6 +74,7 @@
   <label class="chk">Max per game <select id="maxPerGame"><option>1</option><option selected>2</option><option>3</option><option value="9">any</option></select></label>
   <button class="primary" id="refresh">Refresh</button>
   <span class="muted" id="updated"></span>
+  <a href="/logout" id="logout" style="display:none;margin-left:auto;color:var(--muted)">Sign out</a>
 </header>
 <main>
   <div id="notes"></div>
@@ -89,14 +102,14 @@
       <label class="chk"><input type="checkbox" id="hideOut" checked> Hide injured-out</label>
       <span class="muted" id="shown"></span>
     </div>
-    <table>
+    <div class="tablewrap"><table>
       <thead><tr>
         <th data-k="player">Player</th><th data-k="stat">Stat</th><th data-k="line">Line</th><th>Pick</th>
         <th data-k="prob">Est. chance</th><th data-k="l5">L5 over</th><th data-k="l10">L10 over</th><th data-k="season">Season over</th>
         <th data-k="avg">Avg L10</th><th>Last 10 (newest first)</th><th>Books</th><th>Notes</th>
       </tr></thead>
       <tbody id="rows"></tbody>
-    </table>
+    </table></div>
   </section>
 
   <section>
@@ -125,7 +138,10 @@ const pClass = (p) => (p == null ? 'p-lo' : p >= 0.6 ? 'p-hi' : p >= 0.55 ? 'p-m
 let board = null, tab = 'power-2', sortK = 'prob', sortDir = -1;
 
 async function init() {
-  const L = await (await fetch('/api/leagues')).json();
+  const lr = await fetch('/api/leagues');
+  if (lr.status === 401) { location.href = '/login'; return; }
+  const L = await lr.json();
+  if (L.login) $('logout').style.display = '';
   $('league').innerHTML = L.leagues.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('');
   if (L.demo) $('notes').innerHTML = '<div class="note warn">Demo mode: saved sample data from Dec 4, 2026 (only a few players have game logs).</div>';
   for (const id of ['league', 'allowRisk', 'allowAlt', 'maxPerGame']) $(id).onchange = () => load(false);
@@ -154,6 +170,7 @@ async function load(force) {
   [...notes.querySelectorAll('.dyn')].forEach((n) => n.remove());
   try {
     const r = await fetch('/api/board?' + qs);
+    if (r.status === 401) { location.href = '/login'; return; }
     const b = await r.json();
     if (!r.ok) throw Object.assign(new Error(b.error), { blocked: b.blocked });
     board = b;
@@ -262,6 +279,7 @@ function renderRows() {
 async function saveManual() {
   $('manualMsg').textContent = 'Saving…';
   const r = await fetch('/api/manual?league=' + $('league').value, { method: 'POST', body: $('manual').value });
+  if (r.status === 401) { location.href = '/login'; return; }
   const b = await r.json();
   $('manualMsg').textContent = r.ok ? 'Saved. Reloading…' : b.error;
   if (r.ok) { $('manual').value = ''; load(true); }
