@@ -1,0 +1,13 @@
+{
+  "name": "prizepicks-research-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Rates PrizePicks props with injuries, recent form and sportsbook lines, and builds lineups",
+  "scripts": {
+    "start": "node server.js",
+    "demo": "DEMO=1 node server.js",
+    "picks": "node cli.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=18" }
+}

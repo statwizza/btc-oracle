@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrizePicks Research Bot</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262b35; --text: #e8eaef; --muted: #8b93a3;
+    --good: #3ecf8e; --ok: #e5c15b; --bad: #ef6461; --accent: #7aa2ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+  header h1 { font-size: 17px; margin: 0 12px 0 0; }
+  select, input, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: #0b1020; border-color: var(--accent); font-weight: 600; }
+  label.chk { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+  main { padding: 16px 20px 60px; max-width: 1400px; margin: 0 auto; }
+  section { margin-bottom: 26px; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  .muted { color: var(--muted); }
+  .note { background: #1d2230; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; color: var(--muted); }
+  .warn { border-color: #5a4a1d; color: var(--ok); }
+  .err { border-color: #5a2323; color: var(--bad); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .tabs button.on { border-color: var(--accent); color: var(--accent); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card h3 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; }
+  .leg { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .leg:first-of-type { border-top: 0; }
+  .pill { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 12px; border: 1px solid var(--line); }
+  .over { color: var(--good); border-color: #1f5a41; }
+  .under { color: var(--accent); border-color: #2c3f6b; }
+  .goblin { color: var(--good); } .demon { color: var(--bad); }
+  .p-hi { color: var(--good); font-weight: 600; } .p-mid { color: var(--ok); } .p-lo { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; position: sticky; top: 58px; background: var(--bg); cursor: pointer; white-space: nowrap; }
+  tr.out td { opacity: .45; }
+  .flags { color: var(--muted); font-size: 12px; }
+  .last { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  .last b { color: var(--good); font-weight: 500; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+  .inj { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+  .inj > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .inj .st-out { color: var(--bad); } .inj .st-risk { color: var(--ok); }
+  details summary { cursor: pointer; color: var(--accent); }
+  textarea { width: 100%; height: 120px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: 12px ui-monospace, monospace; }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); margin-bottom: 12px; }
+  .stats b { color: var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <h1>PrizePicks Research Bot</h1>
+  <select id="league"></select>
+  <label class="chk" title="Let the lineup builder use players listed as questionable / day-to-day"><input type="checkbox" id="allowRisk"> Allow questionable</label>
+  <label class="chk" title="Let the lineup builder use goblin and demon lines (they pay less / more than standard)"><input type="checkbox" id="allowAlt"> Allow goblins/demons</label>
+  <label class="chk">Max per game <select id="maxPerGame"><option>1</option><option selected>2</option><option>3</option><option value="9">any</option></select></label>
+  <button class="primary" id="refresh">Refresh</button>
+  <span class="muted" id="updated"></span>
+</header>
+<main>
+  <div id="notes"></div>
+  <div class="stats" id="stats"></div>
+
+  <section>
+    <h2>Best lineups</h2>
+    <div class="tabs" id="lineupTabs"></div>
+    <p class="muted" id="lineupHelp"></p>
+    <div class="cards" id="lineups"></div>
+  </section>
+
+  <section>
+    <h2>Injury report <span class="muted" id="injCount"></span></h2>
+    <div class="inj" id="injuries"></div>
+  </section>
+
+  <section>
+    <h2>All props</h2>
+    <div class="filters">
+      <input id="q" placeholder="Search player or team" size="22">
+      <select id="statF"><option value="">All stats</option></select>
+      <select id="typeF"><option value="standard">Standard lines</option><option value="">All line types</option><option value="goblin">Goblins</option><option value="demon">Demons</option></select>
+      <label class="chk"><input type="checkbox" id="ratedOnly" checked> Rated only</label>
+      <label class="chk"><input type="checkbox" id="hideOut" checked> Hide injured-out</label>
+      <span class="muted" id="shown"></span>
+    </div>
+    <table>
+      <thead><tr>
+        <th data-k="player">Player</th><th data-k="stat">Stat</th><th data-k="line">Line</th><th>Pick</th>
+        <th data-k="prob">Est. chance</th><th data-k="l5">L5 over</th><th data-k="l10">L10 over</th><th data-k="season">Season over</th>
+        <th data-k="avg">Avg L10</th><th>Last 10 (newest first)</th><th>Books</th><th>Notes</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <details>
+      <summary>Lines blocked? Paste the PrizePicks board by hand</summary>
+      <p class="muted">PrizePicks sometimes blocks automated requests. Open
+        <a id="ppLink" target="_blank" rel="noopener" style="color:var(--accent)"></a>
+        in your browser, select all (Ctrl/Cmd+A), copy, paste below and save. The bot uses it until the live feed works again.</p>
+      <textarea id="manual" placeholder='{"data":[...],"included":[...]}'></textarea>
+      <p><button id="saveManual">Save board</button> <span id="manualMsg" class="muted"></span></p>
+    </details>
+  </section>
+
+  <p class="muted">These numbers summarize public information: recent results, injury reports and, if you add an
+    Odds API key, what sportsbooks are posting. They are not predictions or guarantees. Picks in one game move together,
+    so the chances shown for a lineup assume legs are independent and can overstate it. Play only what you can afford to lose.</p>
+</main>
+<script>
+const PP_IDS = { nba: 7, nfl: 9, nhl: 8, cbb: 20, cfb: 15 };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pct = (p) => (p == null ? '–' : (p * 100).toFixed(0) + '%');
+const rate = (r) => (r ? `${Number.isInteger(r.hits) ? r.hits : r.hits.toFixed(1)}/${r.n}` : '–');
+const pClass = (p) => (p == null ? 'p-lo' : p >= 0.6 ? 'p-hi' : p >= 0.55 ? 'p-mid' : 'p-lo');
+
+let board = null, tab = 'power-2', sortK = 'prob', sortDir = -1;
+
+async function init() {
+  const L = await (await fetch('/api/leagues')).json();
+  $('league').innerHTML = L.leagues.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('');
+  if (L.demo) $('notes').innerHTML = '<div class="note warn">Demo mode: saved sample data from Dec 4, 2026 (only a few players have game logs).</div>';
+  for (const id of ['league', 'allowRisk', 'allowAlt', 'maxPerGame']) $(id).onchange = () => load(false);
+  $('refresh').onclick = () => load(true);
+  for (const id of ['q', 'statF', 'typeF', 'ratedOnly', 'hideOut']) $(id).oninput = renderRows;
+  document.querySelectorAll('th[data-k]').forEach((th) => th.onclick = () => {
+    const k = th.dataset.k; sortDir = sortK === k ? -sortDir : (k === 'player' || k === 'stat' ? 1 : -1); sortK = k; renderRows();
+  });
+  $('saveManual').onclick = saveManual;
+  load(false);
+}
+
+function setPPLink() {
+  const u = `https://api.prizepicks.com/projections?league_id=${PP_IDS[$('league').value]}&per_page=250&single_stat=true`;
+  $('ppLink').href = u; $('ppLink').textContent = u;
+}
+
+async function load(force) {
+  setPPLink();
+  $('updated').textContent = 'Loading… (first load can take ~20s while game logs download)';
+  const qs = new URLSearchParams({
+    league: $('league').value, allowRisk: $('allowRisk').checked ? 1 : 0, allowAlt: $('allowAlt').checked ? 1 : 0,
+    maxPerGame: $('maxPerGame').value, refresh: force ? 1 : 0,
+  });
+  const notes = $('notes');
+  [...notes.querySelectorAll('.dyn')].forEach((n) => n.remove());
+  try {
+    const r = await fetch('/api/board?' + qs);
+    const b = await r.json();
+    if (!r.ok) throw Object.assign(new Error(b.error), { blocked: b.blocked });
+    board = b;
+    for (const w of b.warnings) notes.insertAdjacentHTML('beforeend', `<div class="note warn dyn">${esc(w)}</div>`);
+    $('updated').textContent = 'Updated ' + new Date(b.generatedAt).toLocaleTimeString();
+    render();
+  } catch (e) {
+    $('updated').textContent = '';
+    notes.insertAdjacentHTML('beforeend', `<div class="note err dyn">${esc(e.message)}</div>`);
+    if (e.blocked) document.querySelector('details').open = true;
+  }
+}
+
+function render() {
+  const c = board.counts;
+  $('stats').innerHTML = `<span><b>${c.props}</b> props</span><span><b>${c.rated}</b> rated</span>
+    <span><b>${c.withLogs}</b> players with game logs</span><span><b>${c.withBooks}</b> props with sportsbook lines</span>
+    <span><b>${c.excluded}</b> props on injured-out players</span>`;
+  renderTabs(); renderLineups(); renderInjuries();
+  const stats = [...new Set(board.props.map((p) => p.stat))].sort();
+  const cur = $('statF').value;
+  $('statF').innerHTML = '<option value="">All stats</option>' + stats.map((s) => `<option ${s === cur ? 'selected' : ''}>${esc(s)}</option>`).join('');
+  renderRows();
+}
+
+function renderTabs() {
+  $('lineupTabs').innerHTML = Object.keys(board.lineups).map((k) => {
+    const [t, n] = k.split('-');
+    return `<button data-k="${k}" class="${k === tab ? 'on' : ''}">${t === 'power' ? 'Power' : 'Flex'} ${n}</button>`;
+  }).join('');
+  $('lineupTabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.k; renderTabs(); renderLineups(); });
+}
+
+function legLine(l) {
+  const f = l.form;
+  const bits = [];
+  if (f?.l10) bits.push(`L10 ${rate(f.l10)} over`);
+  if (l.book) bits.push(`books ${l.book.avgPoint.toFixed(1)}`);
+  return `<div class="leg"><div><b>${esc(l.player)}</b> <span class="muted">${esc(l.team)} vs ${esc(l.opponent)}</span><br>
+    <span class="pill ${l.side}">${l.side.toUpperCase()} ${l.line}</span> ${esc(l.stat)}
+    ${l.oddsType !== 'standard' ? `<span class="pill ${l.oddsType}">${l.oddsType}</span>` : ''}
+    <div class="flags">${esc(bits.join(' · '))}${l.flags.length ? '<br>' + l.flags.map(esc).join('<br>') : ''}</div></div>
+    <div class="${pClass(l.prob)}">${pct(l.prob)}</div></div>`;
+}
+
+function renderLineups() {
+  const [t, n] = tab.split('-');
+  const be = board.breakEvens[tab];
+  const pay = board.payouts[t][n];
+  const payTxt = Object.entries(pay).sort((a, b) => b[0] - a[0]).map(([k, m]) => `${k}/${n} pays ${m}x`).join(', ');
+  $('lineupHelp').textContent = `${payTxt}. Break-even: each leg needs about ${pct(be)} to hit. ` +
+    'Expected return is per $1 entered, from the estimated chances (above 1.00 means the estimates beat the payout).';
+  const ls = board.lineups[tab];
+  if (!ls.length) {
+    $('lineups').innerHTML = '<p class="muted">Not enough rated picks for this size. Try allowing more per game, or check back once more lines are posted.</p>';
+    return;
+  }
+  $('lineups').innerHTML = ls.map((L, i) => `<div class="card"><h3><span>#${i + 1}</span>
+      <span class="${L.ev >= 1 ? 'p-hi' : 'p-lo'}">Exp. return ${L.ev.toFixed(2)} · all hit ${pct(L.allHit)}</span></h3>
+      ${L.legs.map(legLine).join('')}</div>`).join('');
+}
+
+function renderInjuries() {
+  const teams = new Set(board.props.map((p) => p.team));
+  const norm = { GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', UTA: 'UTAH', WAS: 'WSH', PHO: 'PHX', BRK: 'BKN', JAC: 'JAX' };
+  const want = new Set([...teams].map((t) => norm[t] || t));
+  const list = board.injuries.filter((i) => want.has(i.team));
+  $('injCount').textContent = `(${list.length} on teams playing)`;
+  $('injuries').innerHTML = list.length ? list.map((i) => `<div><b>${esc(i.name)}</b> <span class="muted">${esc(i.team)}</span>
+      <span class="st-${i.level}">${esc(i.status)}</span>${i.returnDate ? ` <span class="muted">· return ~${esc(i.returnDate)}</span>` : ''}
+      <div class="flags">${esc(i.comment)}</div></div>`).join('') : '<p class="muted">No injuries listed for teams on the board.</p>';
+}
+
+function renderRows() {
+  if (!board) return;
+  const q = $('q').value.trim().toLowerCase(), st = $('statF').value, ty = $('typeF').value;
+  let rows = board.props.filter((p) =>
+    (!q || p.player.toLowerCase().includes(q) || String(p.team).toLowerCase().includes(q)) &&
+    (!st || p.stat === st) && (!ty || p.oddsType === ty) &&
+    (!$('ratedOnly').checked || p.prob != null) && (!$('hideOut').checked || !p.excluded));
+  const val = {
+    player: (p) => p.player, stat: (p) => p.stat, line: (p) => p.line, prob: (p) => p.prob ?? -1,
+    l5: (p) => p.form?.l5?.rate ?? -1, l10: (p) => p.form?.l10?.rate ?? -1, season: (p) => p.form?.season?.rate ?? -1,
+    avg: (p) => p.form?.avgL10 ?? -1,
+  }[sortK];
+  rows.sort((a, b) => { const x = val(a), y = val(b); return (x > y ? 1 : x < y ? -1 : 0) * sortDir; });
+  $('shown').textContent = `${rows.length} shown`;
+  rows = rows.slice(0, 400);
+  $('rows').innerHTML = rows.map((p) => {
+    const f = p.form;
+    const last = f ? f.last.map((v) => (v > p.line ? `<b>${v}</b>` : v)).join(' ') : '';
+    const books = p.book ? `${p.book.avgPoint.toFixed(1)} <span class="muted">(${p.book.books})</span><br><span class="muted">over ${pct(p.book.p)}</span>` : '–';
+    const notes = [p.excluded ? 'OUT: ' + p.excluded : null, ...p.flags].filter(Boolean).map(esc).join('<br>');
+    return `<tr class="${p.excluded ? 'out' : ''}">
+      <td><b>${esc(p.player)}</b><br><span class="muted">${esc(p.team)} vs ${esc(p.opponent)} · ${new Date(p.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span></td>
+      <td>${esc(p.stat)}${p.oddsType !== 'standard' ? ` <span class="pill ${p.oddsType}">${p.oddsType}</span>` : ''}</td>
+      <td>${p.line}</td>
+      <td>${p.prob != null ? `<span class="pill ${p.side}">${p.side.toUpperCase()}</span>` : '–'}</td>
+      <td class="${pClass(p.prob)}">${pct(p.prob)}<br><span class="muted" style="font-size:11px">${esc(p.source)}</span></td>
+      <td>${rate(f?.l5)}</td><td>${rate(f?.l10)}</td><td>${rate(f?.season)}</td>
+      <td>${f?.avgL10 != null ? f.avgL10.toFixed(1) : '–'}</td>
+      <td class="last">${last}</td><td>${books}</td><td class="flags">${notes}</td></tr>`;
+  }).join('');
+}
+
+async function saveManual() {
+  $('manualMsg').textContent = 'Saving…';
+  const r = await fetch('/api/manual?league=' + $('league').value, { method: 'POST', body: $('manual').value });
+  const b = await r.json();
+  $('manualMsg').textContent = r.ok ? 'Saved. Reloading…' : b.error;
+  if (r.ok) { $('manual').value = ''; load(true); }
+}
+
+init();
+</script>
+</body>
+</html>
